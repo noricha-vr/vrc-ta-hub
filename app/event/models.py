@@ -810,8 +810,12 @@ class EventDetail(models.Model):
 
     @property
     def end_at(self) -> datetime:
+        event_start = datetime.combine(self.event.date, self.event.start_time)
+        detail_start = datetime.combine(self.event.date, self.start_time)
+        if event_start - detail_start > timedelta(hours=12):
+            detail_start += timedelta(days=1)
         return timezone.make_aware(
-            datetime.combine(self.event.date, self.start_time), timezone.get_default_timezone(),
+            detail_start, timezone.get_default_timezone(),
         ) + timedelta(minutes=self.duration)
 
     def is_presentation_ended(self, now: datetime | None = None) -> bool:

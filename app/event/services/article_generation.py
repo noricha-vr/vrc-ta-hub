@@ -13,7 +13,7 @@ from functools import partial
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, Q
 from django.urls import reverse
 from django.utils import timezone
 
@@ -318,85 +318,104 @@ def process_scheduled_article_notifications(limit: int = NOTIFICATION_BATCH_SIZE
     counts = {'sent': 0, 'skipped': 0, 'waiting': 0, 'failed': 0, 'processed': 0}
     now = timezone.now()
     started = _monotonic()
-    candidates = list(
-        EventDetail.all_objects.filter(
-            article_notification_pending_since__isnull=False,
-            event__date__lte=timezone.localdate(now),
+    last_pending_since = None
+    last_pk = None
+    scanned = 0
+    while counts['processed'] < limit:
+        if scanned and _monotonic() - started >= NOTIFICATION_TIME_BUDGET_SECONDS:
+            break
+        queryset = (
+            EventDetail.all_objects.filter(
+                article_notification_pending_since__isnull=False,
+                event__date__lte=timezone.localdate(now),
+            )
+            .select_related('event__community', 'applicant')
+            .order_by('article_notification_pending_since', 'pk')
         )
-        .select_related('event__community', 'applicant')
-        .order_by('article_notification_pending_since', 'pk')[:NOTIFICATION_SCAN_LIMIT]
-    )
-    for index, detail in enumerate(candidates):
-        if counts['processed'] >= limit:
+        if last_pending_since is not None:
+            queryset = queryset.filter(
+                Q(article_notification_pending_since__gt=last_pending_since)
+                | Q(article_notification_pending_since=last_pending_since, pk__gt=last_pk)
+            )
+        candidates = list(queryset[:NOTIFICATION_SCAN_LIMIT])
+        if not candidates:
             break
-        if index and _monotonic() - started >= NOTIFICATION_TIME_BUDGET_SECONDS:
-            break
-        if not detail.is_presentation_ended(now):
-            counts['waiting'] += 1
-            continue
-        pk = detail.pk
-        claimed_at = None
-        try:
-            with transaction.atomic():
-                locked = (
-                    EventDetail.all_objects.select_for_update(of=('self',))
-                    .select_related('event__community', 'applicant').get(pk=pk)
-                )
-                if locked.article_notification_pending_since is None:
-                    continue
-                if (
-                    not EventDetail.all_objects.filter(
-                        EventDetail.article_notifiable_q(), pk=pk, status='approved',
-                    ).exists()
-                    or locked.article_state() == EventDetail.ArticleState.NONE
-                ):
-                    EventDetail.all_objects.filter(pk=pk).update(article_notification_pending_since=None)
-                    counts['skipped'] += 1
-                    counts['processed'] += 1
-                    continue
-                if not locked.is_presentation_ended(now):
-                    counts['waiting'] += 1
-                    continue
-                previous_notified_at = locked.article_published_notified_at
-                pending_since = locked.article_notification_pending_since
-                send_email = previous_notified_at is None
-                claimed_at = timezone.now()
-                EventDetail.all_objects.filter(pk=pk).update(
-                    article_notification_pending_since=None, article_published_notified_at=claimed_at,
-                )
-                recipient = get_material_reminder_recipient(locked) if send_email else None
-            published_detail = get_published_article_for_notification(pk)
-            if published_detail is None:
-                _release_claim(pk, claimed_at)
-                counts['skipped'] += 1
-            elif not published_detail.is_presentation_ended():
-                _defer_claim(
-                    pk, claimed_at,
-                    restore_notified_at=previous_notified_at, pending_since=pending_since,
-                )
+        for detail in candidates:
+            if counts['processed'] >= limit:
+                break
+            if scanned and _monotonic() - started >= NOTIFICATION_TIME_BUDGET_SECONDS:
+                break
+            scanned += 1
+            last_pending_since = detail.article_notification_pending_since
+            last_pk = detail.pk
+            if not detail.is_presentation_ended(now):
                 counts['waiting'] += 1
                 continue
-            else:
-                sent = True
-                if send_email:
-                    sent = _send_published_notification(published_detail, recipient)
-                elif not article_discord_replaced_by_video_notice(published_detail):
-                    edit_url = build_site_url(reverse('account:lt_application_edit', kwargs={'pk': pk}))
-                    article_url = build_site_url(reverse('event:detail', kwargs={'pk': pk}))
-                    sent = send_discord_notification_for_article(published_detail, edit_url, article_url)
-                if sent:
-                    counts['sent'] += 1
-                else:
+            pk = detail.pk
+            claimed_at = None
+            try:
+                with transaction.atomic():
+                    locked = (
+                        EventDetail.all_objects.select_for_update(of=('self',))
+                        .select_related('event__community', 'applicant').get(pk=pk)
+                    )
+                    if locked.article_notification_pending_since is None:
+                        continue
+                    if (
+                        not EventDetail.all_objects.filter(
+                            EventDetail.article_notifiable_q(), pk=pk, status='approved',
+                        ).exists()
+                        or locked.article_state() == EventDetail.ArticleState.NONE
+                    ):
+                        EventDetail.all_objects.filter(pk=pk).update(article_notification_pending_since=None)
+                        counts['skipped'] += 1
+                        counts['processed'] += 1
+                        continue
+                    if not locked.is_presentation_ended(now):
+                        counts['waiting'] += 1
+                        continue
+                    previous_notified_at = locked.article_published_notified_at
+                    pending_since = locked.article_notification_pending_since
+                    send_email = previous_notified_at is None
+                    claimed_at = timezone.now()
+                    EventDetail.all_objects.filter(pk=pk).update(
+                        article_notification_pending_since=None, article_published_notified_at=claimed_at,
+                    )
+                    recipient = get_material_reminder_recipient(locked) if send_email else None
+                published_detail = get_published_article_for_notification(pk)
+                if published_detail is None:
                     _release_claim(pk, claimed_at)
-                    counts['failed'] += 1
-        except Exception:
-            logger.exception('article_scheduled_notification_failed', extra={
-                'event_type': 'article_scheduled_notification_failed', 'event_detail_id': pk,
-            })
-            if claimed_at is not None:
-                _release_claim(pk, claimed_at)
-            counts['failed'] += 1
-        counts['processed'] += 1
+                    counts['skipped'] += 1
+                elif not published_detail.is_presentation_ended():
+                    _defer_claim(
+                        pk, claimed_at,
+                        restore_notified_at=previous_notified_at, pending_since=pending_since,
+                    )
+                    counts['waiting'] += 1
+                    continue
+                else:
+                    sent = True
+                    if send_email:
+                        sent = _send_published_notification(published_detail, recipient)
+                    elif not article_discord_replaced_by_video_notice(published_detail):
+                        edit_url = build_site_url(reverse('account:lt_application_edit', kwargs={'pk': pk}))
+                        article_url = build_site_url(reverse('event:detail', kwargs={'pk': pk}))
+                        sent = send_discord_notification_for_article(published_detail, edit_url, article_url)
+                    if sent:
+                        counts['sent'] += 1
+                    else:
+                        _release_claim(pk, claimed_at)
+                        counts['failed'] += 1
+            except Exception:
+                logger.exception('article_scheduled_notification_failed', extra={
+                    'event_type': 'article_scheduled_notification_failed', 'event_detail_id': pk,
+                })
+                if claimed_at is not None:
+                    _release_claim(pk, claimed_at)
+                counts['failed'] += 1
+            counts['processed'] += 1
+        if len(candidates) < NOTIFICATION_SCAN_LIMIT:
+            break
     counts['pending'] = EventDetail.all_objects.filter(article_notification_pending_since__isnull=False).count()
     logger.info('article_scheduled_notifications_run', extra={
         'event_type': 'article_scheduled_notifications_run', **counts,
