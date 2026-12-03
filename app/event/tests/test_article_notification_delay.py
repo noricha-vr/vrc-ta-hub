@@ -373,18 +373,37 @@ class ArticleNotificationDelayTest(TestCase):
         self.detail.refresh_from_db()
         self.assertIsNotNone(self.detail.article_notification_pending_since)
 
-    def test_scan_limit_bounds_waiting_candidates(self):
-        EventDetail.all_objects.filter(pk=self.detail.pk).update(start_time=time(23, 45))
+    def test_midnight_rollover_start_time_counts_as_next_day(self):
+        late_event = make_event(self.event.community, event_date=self.event.date, start_time=time(23, 50), duration=90)
+        detail = make_event_detail(
+            late_event, status='approved', applicant=self.applicant,
+            article_consent=EventDetail.ArticleConsent.OK, h1='記事', contents='本文',
+            start_time=time(0, 20), duration=30,
+        )
+        tz = timezone.get_default_timezone()
+        next_day = self.event.date + timedelta(days=1)
+        self.assertEqual(detail.end_at, timezone.make_aware(datetime.combine(next_day, time(0, 50)), tz))
+        self.assertFalse(detail.is_presentation_ended(timezone.make_aware(datetime.combine(self.event.date, time(23, 55)), tz)))
+        self.assertFalse(detail.is_presentation_ended(timezone.make_aware(datetime.combine(next_day, time(0, 49)), tz)))
+        self.assertTrue(detail.is_presentation_ended(timezone.make_aware(datetime.combine(next_day, time(0, 50)), tz)))
+
+    def test_keyset_pagination_reaches_ended_candidate_beyond_scan_limit(self):
         EventDetail.all_objects.bulk_create([
             EventDetail(
                 event=self.event, start_time=time(23, 45), article_notification_pending_since=self.before,
-            ) for _ in range(service.NOTIFICATION_SCAN_LIMIT + 1)
+            ) for _ in range(service.NOTIFICATION_SCAN_LIMIT)
         ])
-        with self.assertNumQueries(2):
-            result = self._run()
+        EventDetail.all_objects.filter(pk=self.detail.pk).update(
+            article_notification_pending_since=self.before + timedelta(minutes=1),
+        )
+        result = self._run(limit=1)
         self.assertEqual(result['waiting'], service.NOTIFICATION_SCAN_LIMIT)
-        self.assertEqual(result['pending'], service.NOTIFICATION_SCAN_LIMIT + 1)
-        self.assertEqual(result['processed'], 0)
+        self.assertEqual(result['sent'], 1)
+        self.assertEqual(result['processed'], 1)
+        self.assertEqual(result['pending'], service.NOTIFICATION_SCAN_LIMIT)
+        self.detail.refresh_from_db()
+        self.assertIsNone(self.detail.article_notification_pending_since)
+        self.discord.assert_called_once()
 
     def test_batch_limit_and_time_budget(self):
         self._generate_notification()
