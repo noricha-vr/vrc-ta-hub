@@ -365,11 +365,11 @@ def process_scheduled_article_notifications(limit: int = NOTIFICATION_BATCH_SIZE
                     article_notification_pending_since=None, article_published_notified_at=claimed_at,
                 )
                 recipient = get_material_reminder_recipient(locked) if send_email else None
-            detail = get_published_article_for_notification(pk)
-            if detail is None:
+            published_detail = get_published_article_for_notification(pk)
+            if published_detail is None:
                 _release_claim(pk, claimed_at)
                 counts['skipped'] += 1
-            elif not detail.is_presentation_ended():
+            elif not published_detail.is_presentation_ended():
                 _defer_claim(
                     pk, claimed_at,
                     restore_notified_at=previous_notified_at, pending_since=pending_since,
@@ -379,11 +379,11 @@ def process_scheduled_article_notifications(limit: int = NOTIFICATION_BATCH_SIZE
             else:
                 sent = True
                 if send_email:
-                    sent = _send_published_notification(detail, recipient)
-                elif not article_discord_replaced_by_video_notice(detail):
+                    sent = _send_published_notification(published_detail, recipient)
+                elif not article_discord_replaced_by_video_notice(published_detail):
                     edit_url = build_site_url(reverse('account:lt_application_edit', kwargs={'pk': pk}))
                     article_url = build_site_url(reverse('event:detail', kwargs={'pk': pk}))
-                    sent = send_discord_notification_for_article(detail, edit_url, article_url)
+                    sent = send_discord_notification_for_article(published_detail, edit_url, article_url)
                 if sent:
                     counts['sent'] += 1
                 else:
