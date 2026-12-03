@@ -46,10 +46,13 @@ class EventDetailFormCleanTest(TestCase):
             role=CommunityMember.Role.OWNER,
         )
 
-        # イベント作成
+        # イベント作成（下の Vket 固定日 2026-12-10 と同じ日にならないよう回避）
+        event_date = date.today() + timedelta(days=7)
+        if event_date == date(2026, 12, 10):
+            event_date += timedelta(days=1)
         self.event = Event.objects.create(
             community=self.community,
-            date=date.today() + timedelta(days=7),
+            date=event_date,
             start_time=time(22, 0),
             duration=60,
             weekday='Mon'

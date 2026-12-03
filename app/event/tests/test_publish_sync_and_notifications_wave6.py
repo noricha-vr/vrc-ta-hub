@@ -1,4 +1,5 @@
 """Wave 6-A2 tests (#987): H-02 (publish_sync youtube_url & article_status), H-12 (Discord retry & no-email notify + claim release)."""
+from datetime import timedelta
 from unittest import mock
 
 from django.test import TestCase
@@ -15,7 +16,7 @@ from tests.factories import make_community, make_event, make_event_detail
 class PublishSyncAndNotificationsWave6Tests(TestCase):
     def setUp(self):
         self.community = make_community(name="Wave6A2集会", recording_allowed=True)
-        self.event = make_event(self.community)
+        self.event = make_event(self.community, event_date=timezone.localdate() - timedelta(days=1))
         self.detail = make_event_detail(
             self.event, detail_type="LT", speaker="Spk", theme="Wave6A2",
             status="approved", recording_policy="public",

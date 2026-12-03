@@ -6,6 +6,7 @@ from django.conf import settings
 from django.core.mail import send_mail
 from django.template.loader import render_to_string
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.timezone import localtime
 
 from event.models import EventDetail
@@ -195,7 +196,11 @@ def notify_applicant_of_result(
         published_detail = EventDetail.all_objects.filter(
             EventDetail.article_notifiable_q(), pk=event_detail.pk, status='approved',
         ).first()
-        if published_detail and published_detail.article_state() != EventDetail.ArticleState.NONE:
+        if (
+            published_detail
+            and published_detail.article_state() != EventDetail.ArticleState.NONE
+            and published_detail.is_presentation_ended()
+        ):
             article_path = reverse('event:detail', kwargs={'pk': event_detail.pk})
             article_url = request.build_absolute_uri(article_path) if request else build_site_url(article_path)
 
@@ -289,7 +294,12 @@ def notify_applicant_of_article_published(event_detail: EventDetail, recipient) 
         # メール失敗と同じ扱いにしない（送り直し時の重複を防ぐ）。
         try:
             published_detail = get_published_article_for_notification(event_detail.pk)
-            if published_detail is not None and not article_discord_replaced_by_video_notice(published_detail):
+            now = timezone.now()
+            if published_detail is not None and not published_detail.is_presentation_ended(now):
+                EventDetail.all_objects.filter(pk=event_detail.pk).update(
+                    article_notification_pending_since=now,
+                )
+            elif published_detail is not None and not article_discord_replaced_by_video_notice(published_detail):
                 discord_sent = bool(send_discord_notification_for_article(published_detail, edit_url, article_url))
         except Exception:
             logger.exception(
