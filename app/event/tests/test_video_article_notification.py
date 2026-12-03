@@ -37,7 +37,7 @@ class VideoArticleNotificationTest(TestCase):
         self.enterContext(patch('event.services.content_generation_service.ensure_pdf_thumbnail', return_value=False))
         self.applicant = make_user(user_name='video_speaker', email='speaker@example.com')
         self.community = make_community(name='動画告知の集会', webhook_url='offline-webhook')
-        self.event = make_event(self.community, event_date=timezone.localdate() + timedelta(days=1))
+        self.event = make_event(self.community, event_date=timezone.localdate() - timedelta(days=1))
 
     def _detail(self, **changes):
         values = {'status': 'approved', 'applicant': self.applicant,
@@ -277,6 +277,7 @@ class VideoArticleNotificationTest(TestCase):
 
     def test_missing_transcript_does_not_announce_video_article(self):
         detail = self._detail(slide_file='slide/presentation.pdf')
+        self.post.reset_mock()  # 資料提出時の通知と、これから生成する記事の通知を分ける。
         self._queue(detail, video_id='')
         self.post.assert_called_once()
         self.assertNotIn('content', self.post.call_args.args[1])
