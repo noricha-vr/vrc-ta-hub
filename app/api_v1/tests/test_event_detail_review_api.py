@@ -340,9 +340,29 @@ class EventDetailReviewAPITest(TestCase):
         self._assert_pending()
         self.assertFalse(TweetQueue.objects.filter(event_detail=self.detail).exists())
 
+    def test_article_notification_waits_for_presentation_end(self):
+        EventDetail.objects.filter(pk=self.detail.pk).update(
+            article_consent=EventDetail.ArticleConsent.OK, h1='発表の記事', contents='記事の本文',
+            applicant=self.owner,
+        )
+        with (
+            patch('event.notifications.send_mail', return_value=1) as send_mail,
+            patch('event.notifications.post_discord_webhook') as post_webhook,
+            self.captureOnCommitCallbacks(execute=True),
+        ):
+            self.assertEqual(self._post('approved').status_code, 200)
+        self.detail.refresh_from_db()
+        self.assertEqual(self.detail.status, 'approved')
+        self.assertIsNotNone(self.detail.article_notification_pending_since)
+        self.assertIsNone(self.detail.article_published_notified_at)
+        self.notify.assert_called_once()
+        send_mail.assert_not_called()
+        post_webhook.assert_not_called()
+
     def _assert_result_and_article_notifications_once(self, decision, *, has_article):
         # 結果通知も記事通知も実装を通し、外部への送信部分だけを差し替える。
         self.notify_patch.stop()
+        Event.objects.filter(pk=self.event.pk).update(date=date.today() - timedelta(days=1))
         EventDetail.objects.filter(pk=self.detail.pk).update(
             article_consent=EventDetail.ArticleConsent.OK,
             h1='発表の記事' if has_article else '', contents='記事の本文' if has_article else '',

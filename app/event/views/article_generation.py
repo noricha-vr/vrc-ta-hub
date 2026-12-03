@@ -12,6 +12,7 @@ from event.services.article_generation import (
     DEFAULT_BATCH_SIZE,
     MAX_BATCH_SIZE,
     process_article_generation_queue,
+    process_scheduled_article_notifications,
 )
 
 logger = logging.getLogger(__name__)
@@ -44,6 +45,13 @@ def run_article_generation(request):
         logger.error('slide_fetch', extra={'event_type': 'slide_fetch', 'service': 'speakerdeck', 'outcome': 'failed', 'reason': 'internal'})
         slide_fetch = {'processed': 0, 'error': 'internal'}
     result['slide_fetch'] = slide_fetch
+    try:
+        result['article_notifications'] = process_scheduled_article_notifications()
+    except Exception:
+        logger.exception('article_scheduled_notifications_failed', extra={
+            'event_type': 'article_scheduled_notifications_failed',
+        })
+        result['article_notifications'] = {'processed': 0, 'error': 'internal'}
     return JsonResponse(result)
 
 

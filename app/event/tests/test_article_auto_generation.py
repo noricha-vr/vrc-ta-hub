@@ -1826,6 +1826,7 @@ class RunArticleGenerationViewTest(TestCase):
             'pending': 0,
             'results': [],
             'slide_fetch': {'processed': 0, 'results': []},
+            'article_notifications': {'sent': 0, 'skipped': 0, 'waiting': 0, 'failed': 0, 'processed': 0, 'pending': 0},
         })
 
     @patch('event.views.article_generation.process_article_generation_queue', return_value={})

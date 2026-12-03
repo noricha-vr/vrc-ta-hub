@@ -104,6 +104,7 @@ ARTICLE_CONTROL_FIELDS = (
     'article_source_slide_name',
     'article_body_hash',
     'article_published_notified_at',
+    'article_notification_pending_since',
     'video_article_announced_id',
 )
 # 記事の列。フル保存では、読み込んだ時から変えていなければ書かない（その間にキューが作った記事を戻さない）
@@ -652,6 +653,10 @@ class EventDetail(models.Model):
     )
     # 自動生成した記事を発表者に知らせた日時。知らせるのは最初の 1 回だけ（作り直しでは送らない）
     article_published_notified_at = models.DateTimeField('記事の公開を知らせた日時', null=True, blank=True)
+    # 発表終了前のため記事公開のお知らせを待機している印（NULL は待ちなし）
+    article_notification_pending_since = models.DateTimeField(
+        '記事の公開通知待ち開始日時', null=True, blank=True, db_index=True,
+    )
     # 動画と記事の公開を集会へ告知した動画 ID。同じ動画は 1 回だけ告知する（作り直し・付け直しでは送らない）
     video_article_announced_id = models.CharField(
         '動画と記事を告知した動画 ID', max_length=32, blank=True, default='', db_default='',
@@ -802,6 +807,15 @@ class EventDetail(models.Model):
         if self.h1 and not self.is_article_ng:
             return self.h1
         return self.theme
+
+    @property
+    def end_at(self) -> datetime:
+        return timezone.make_aware(
+            datetime.combine(self.event.date, self.start_time), timezone.get_default_timezone(),
+        ) + timedelta(minutes=self.duration)
+
+    def is_presentation_ended(self, now: datetime | None = None) -> bool:
+        return (now or timezone.now()) >= self.end_at
 
     @property
     def end_time(self):
