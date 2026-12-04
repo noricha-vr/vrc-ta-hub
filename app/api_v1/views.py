@@ -30,10 +30,11 @@ from event.datetime_lock import (
 )
 from event.models import Event, EventDetail, RecurrenceRule
 from event.services.application_review import ApplicationAlreadyReviewed, review_application
+from vket.services import annotate_vket_collab
 from .authentication import APIKeyAuthentication
 from .base import DatabaseReconnectListMixin
 from .serializers import (
-    CommunitySerializer, EventSerializer, EventDetailSerializer, EventDetailWriteSerializer,
+    CommunitySerializer, EventSerializer, EventDetailSerializer, EventDetailWriteSerializer, EventDetailMyEventsSerializer,
     RecurrenceRuleSerializer, RecurrenceRuleDeleteSerializer, GatheringListSerializer,
     GatheringListSchemaSerializer, CommunityByDiscordSerializer, BotInstallationSerializer,
 )
@@ -382,11 +383,11 @@ class EventFilter(filters.FilterSet):
     )
 )
 class EventViewSet(DatabaseReconnectListMixin, viewsets.ReadOnlyModelViewSet):
-    queryset = Event.objects.filter(
+    queryset = annotate_vket_collab(Event.objects.filter(
         date__gte=timezone.now().date(),
         community__status='approved',
         community__end_at__isnull=True,
-    ).select_related('community').order_by('date', 'start_time')
+    ).select_related('community').order_by('date', 'start_time'))
     serializer_class = EventSerializer
     filterset_class = EventFilter
     filter_backends = [DjangoFilterBackend]
@@ -419,11 +420,11 @@ class EventDetailFilter(filters.FilterSet):
     )
 )
 class EventDetailViewSet(DatabaseReconnectListMixin, viewsets.ReadOnlyModelViewSet):
-    queryset = EventDetail.objects.filter(
+    queryset = annotate_vket_collab(EventDetail.objects.filter(
         event__community__status='approved',
         event__community__end_at__isnull=True,
         status='approved'
-    ).select_related('event', 'event__community').order_by('event__date', 'start_time')
+    ).select_related('event', 'event__community').order_by('event__date', 'start_time'), 'event__')
     serializer_class = EventDetailSerializer
     filterset_class = EventDetailFilter
     filter_backends = [DjangoFilterBackend]
@@ -506,6 +507,8 @@ class EventDetailAPIViewSet(DatabaseReconnectListMixin, viewsets.ModelViewSet):
     def get_serializer_class(self):
         if self.action in ['list', 'retrieve']:
             return EventDetailSerializer
+        if self.action == 'my_events':
+            return EventDetailMyEventsSerializer
         return EventDetailWriteSerializer
     
     def get_queryset(self):
@@ -513,13 +516,13 @@ class EventDetailAPIViewSet(DatabaseReconnectListMixin, viewsets.ModelViewSet):
 
         # Superuserは全て表示
         if user.is_superuser:
-            return EventDetail.objects.all().select_related('event', 'event__community')
+            return annotate_vket_collab(EventDetail.objects.all().select_related('event', 'event__community'), 'event__')
 
         # 一般ユーザーは自分のコミュニティのみ
         user_community_ids = user.community_memberships.values_list('community_id', flat=True)
-        return EventDetail.objects.filter(
+        return annotate_vket_collab(EventDetail.objects.filter(
             event__community_id__in=user_community_ids
-        ).select_related('event', 'event__community')
+        ).select_related('event', 'event__community'), 'event__')
 
     def perform_create(self, serializer):
         serializer.save()

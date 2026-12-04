@@ -10,6 +10,7 @@ from community.models import BotInstallation, Community, CommunityMember
 from event.models import Event, EventDetail, RecurrenceRule, article_generation_request_values
 from event.youtube_urls import youtube_video_id
 from website.discord_delivery import select_community_discord_delivery
+from vket.services import get_vket_collaboration_slug
 
 
 def _extract_group_id(group_url):
@@ -199,17 +200,42 @@ class GatheringListSerializer(GatheringListSchemaSerializer):
         return request.build_absolute_uri(url)
 
 
-class EventSerializer(serializers.ModelSerializer):
+class VketCollabFieldsMixin(serializers.Serializer):
+    is_vket_collab = serializers.SerializerMethodField()
+    vket_collaboration_slug = serializers.SerializerMethodField()
+
+    def _vket_slug(self, obj):
+        if hasattr(obj, '_vket_collab_slug'):
+            return obj._vket_collab_slug
+        event = obj.event if isinstance(obj, EventDetail) else obj
+        obj._vket_collab_slug = get_vket_collaboration_slug(event)
+        return obj._vket_collab_slug
+
+    def get_is_vket_collab(self, obj) -> bool:
+        return self._vket_slug(obj) is not None
+
+    @extend_schema_field(serializers.CharField(allow_null=True))
+    def get_vket_collaboration_slug(self, obj):
+        return self._vket_slug(obj)
+
+
+class EventSerializer(VketCollabFieldsMixin, serializers.ModelSerializer):
     community = CommunitySerializer()  # ネストしてコミュニティ情報を含める
     start_time = serializers.TimeField(format='%H:%M')
 
     class Meta:
         model = Event
-        fields = ['id', 'community', 'date', 'start_time', 'duration', 'weekday']
+        fields = ['id', 'community', 'date', 'start_time', 'duration', 'weekday',
+                  'is_vket_collab', 'vket_collaboration_slug']
 
 
 class EventDetailSerializer(serializers.ModelSerializer):
     event = EventSerializer()  # ネストしてイベント情報を含める
+
+    def to_representation(self, instance):
+        if hasattr(instance, '_vket_collab_slug'):
+            instance.event._vket_collab_slug = instance._vket_collab_slug
+        return super().to_representation(instance)
 
     class Meta:
         model = EventDetail
@@ -390,6 +416,11 @@ class EventDetailWriteSerializer(serializers.ModelSerializer):
         EventDetail.all_objects.filter(pk=instance.pk).update(**values)
         for field_name, value in values.items():
             setattr(instance, field_name, value)
+
+
+class EventDetailMyEventsSerializer(VketCollabFieldsMixin, EventDetailWriteSerializer):
+    class Meta(EventDetailWriteSerializer.Meta):
+        fields = EventDetailWriteSerializer.Meta.fields + ['is_vket_collab', 'vket_collaboration_slug']
 
 
 class RecurrenceRuleSerializer(serializers.ModelSerializer):

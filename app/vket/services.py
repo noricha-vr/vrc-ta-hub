@@ -4,7 +4,7 @@ import logging
 from dataclasses import dataclass
 
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import OuterRef, Q, Subquery
 from django.utils import timezone
 
 from community.constants import weekday_code
@@ -187,6 +187,46 @@ class VketPublicationSyncResult:
     changed_index_data: bool
 
 
+def _collab_match(event_id, event_date, start_time, *, extra_date=None):
+    dates = Q(confirmed_date=event_date)
+    if extra_date is not None:
+        dates |= Q(confirmed_date=extra_date)
+    return Q(published_event_id=event_id) | (
+        Q(published_event__isnull=True, confirmed_start_time=start_time) & dates
+    )
+
+
+def _collab_participations(event_id, community_id, event_date, start_time, *, extra_date=None, exclude_draft=False):
+    queryset = VketParticipation.objects.filter(
+        _collab_match(event_id, event_date, start_time, extra_date=extra_date),
+        community_id=community_id,
+        lifecycle=VketParticipation.Lifecycle.ACTIVE,
+        collaboration__period_start__lte=extra_date if extra_date is not None else event_date,
+        collaboration__period_end__gte=extra_date if extra_date is not None else event_date,
+    )
+    if exclude_draft:
+        queryset = queryset.exclude(collaboration__phase=VketCollaboration.Phase.DRAFT)
+    return queryset.order_by('-collaboration__period_start', '-id')
+
+
+def annotate_vket_collab(queryset, event_prefix=''):
+    matches = _collab_participations(
+        OuterRef(f'{event_prefix}pk'), OuterRef(f'{event_prefix}community_id'),
+        OuterRef(f'{event_prefix}date'), OuterRef(f'{event_prefix}start_time'),
+        exclude_draft=True,
+    )
+    return queryset.annotate(_vket_collab_slug=Subquery(matches.values('collaboration__slug')[:1]))
+
+
+def get_vket_collaboration_slug(event):
+    if not event.pk:
+        return None
+    return _collab_participations(
+        event.pk, event.community_id, event.date, event.start_time,
+        exclude_draft=True,
+    ).values_list('collaboration__slug', flat=True).first()
+
+
 def collab_event_match(event, *, date=None) -> Q:
     """イベントがコラボ本体かを判定する VketParticipation 向け条件を返す。
 
@@ -204,12 +244,7 @@ def collab_event_match(event, *, date=None) -> Q:
         # pk が None だと published_event_id=None が IS NULL に化けて誤判定するため、
         # 未保存イベントは常に不一致（空集合）にする。
         return Q(pk__in=[])
-    candidate_dates = {event.date, date} - {None}
-    return Q(published_event_id=event.pk) | Q(
-        published_event__isnull=True,
-        confirmed_date__in=candidate_dates,
-        confirmed_start_time=event.start_time,
-    )
+    return _collab_match(event.pk, event.date, event.start_time, extra_date=date)
 
 
 def get_vket_lock_info(event, *, date=None) -> tuple[bool, str]:
@@ -235,15 +270,7 @@ def get_vket_lock_info(event, *, date=None) -> tuple[bool, str]:
     # メッセージ生成に必要な情報だけを取得する（欠損カラム参照による 500 回避）。
     target_date = date or event.date
     participation = (
-        VketParticipation.objects.filter(
-            # 移動先日付が confirmed_date と一致する場合も本体扱いにして、
-            # 期間外の Event を confirmed_date へ動かす操作を素通りさせない。
-            collab_event_match(event, date=target_date),
-            community=event.community,
-            lifecycle=VketParticipation.Lifecycle.ACTIVE,
-            collaboration__period_start__lte=target_date,
-            collaboration__period_end__gte=target_date,
-        )
+        _collab_participations(event.pk, event.community_id, event.date, event.start_time, extra_date=target_date)
         .values_list(
             "collaboration__name",
             "collaboration__period_start",
