@@ -102,21 +102,41 @@ class VketActivityTests(VketOverlapApplyBase):
 
     def test_presentation_add_change_and_withdraw_each_send_once(self):
         self._save_and_notify()
+        self.assertNotIn('変更内容:', self.send.call_args.args[1]['content'])
         cases = [
-            ([{'speaker': '発表者', 'theme': '技術の話', 'lt_start_time': '21:45'},
-              {'speaker': '追加者', 'theme': '追加の話', 'lt_start_time': '22:15'}], '発表の追加'),
-            ([{'speaker': '発表者', 'theme': '変更した話', 'lt_start_time': '21:45'},
-              {'speaker': '追加者', 'theme': '追加の話', 'lt_start_time': '22:15'}], '発表の変更'),
-            ([{'speaker': '発表者', 'theme': '変更した話', 'lt_start_time': '21:45'},
-              {'speaker': '追加者', 'theme': '追加の話', 'DELETE': True}], '発表の取り下げ'),
+            (
+                [{'speaker': '発表者', 'theme': '技術の話', 'lt_start_time': '21:45'},
+                 {'speaker': '追加者', 'theme': '追加の話', 'lt_start_time': '22:15'}],
+                '発表の追加',
+                '- 追加: 追加者 / 追加の話 / 22:15（30分）',
+                '技術の話',
+            ),
+            (
+                [{'speaker': '発表者', 'theme': '変更した話', 'lt_start_time': '21:45'},
+                 {'speaker': '追加者', 'theme': '追加の話', 'lt_start_time': '22:15'}],
+                '発表の変更',
+                '- 変更: 発表者 / 変更した話 / 21:45（30分）',
+                '追加の話',
+            ),
+            (
+                [{'speaker': '発表者', 'theme': '変更した話', 'lt_start_time': '21:45'},
+                 {'speaker': '追加者', 'theme': '追加の話', 'DELETE': True}],
+                '発表の取り下げ',
+                '- 取り下げ: 追加者 / 追加の話 / 22:15（30分）',
+                '変更した話',
+            ),
         ]
-        for rows, operation in cases:
+        for rows, operation, expected_diff, unchanged in cases:
             with self.subTest(operation=operation):
                 self.send.reset_mock()
                 response = self._save_and_notify(rows=rows)
                 self.assertEqual(response.status_code, 302)
                 self.send.assert_called_once()
-                self.assertIn(operation, self._text())
+                content = self.send.call_args.args[1]['content']
+                self.assertIn(operation, content)
+                self.assertIn('変更内容:', content)
+                self.assertIn(expected_diff, content)
+                self.assertNotIn(unchanged, content)
         self.assertNotIn('追加者', self.send.call_args.args[1]['embeds'][0]['description'])
 
     def test_unset_empty_invalid_or_non_string_setting_does_not_send(self):
@@ -270,3 +290,32 @@ class VketActivityTests(VketOverlapApplyBase):
                 activity_snapshot(self._own_participation()), ['*' * 4096],
             )
         self.assertEqual(self.send.call_args.args[1]['embeds'][1]['description'], 'ほか 1 件')
+
+    def test_presentation_diff_escapes_markdown_and_fits_content_limit(self):
+        """差分欄でも書式記号をエスケープし、大量変更時に content 2000 文字上限を超えない"""
+        self._save_and_notify(rows=[])
+        value = r'[x](https://example.com) **x** \\ _ ~ ` | > # -'
+        escaped = r'\[x\]\(https://example.com\) \*\*x\*\* \\\\ \_ \~ \` \| \> \# \-'
+        self.send.reset_mock()
+        response = self._save_and_notify(rows=[{
+            'speaker': value, 'theme': value, 'lt_start_time': '21:45',
+        }])
+        self.assertEqual(response.status_code, 302)
+        content = self.send.call_args.args[1]['content']
+        self.assertIn(f'- 追加: {escaped} / {escaped} / ', content)
+        self.assertNotIn(value, content)
+
+        max_num = VketPresentationFormSet.max_num
+        fields = VketPresentationFormSet.form.base_fields
+        self.send.reset_mock()
+        rows = [{
+            'speaker': '*' * fields['speaker'].max_length,
+            'theme': '\\' * fields['theme'].max_length,
+            'lt_start_time': '21:45',
+        } for _ in range(max_num)]
+        response = self._save_and_notify(rows=rows)
+        self.assertEqual(response.status_code, 302)
+        payload = self.send.call_args.args[1]
+        self.assertLessEqual(len(payload['content']), 2000)
+        self.assertIn('変更内容:\n', payload['content'])
+        self.assertRegex(payload['content'], r'ほか \d+ 件$')
