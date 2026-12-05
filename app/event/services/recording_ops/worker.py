@@ -270,7 +270,11 @@ def claim_next_edit_order(*, order_types: Sequence[str] | None = None) -> Record
                 order.status = RecordingEditOrder.Status.RUNNING
                 order.started_at = now
                 order.active_lock_key = f"item:{order.review_item_id}"
-                order.save(update_fields=["status", "started_at", "active_lock_key", "updated_at"])
+                claim_fields = ["status", "started_at", "active_lock_key", "updated_at"]
+                if order.order_type == RecordingEditOrder.OrderType.APPLY_EDL:
+                    order.target_video_id = item.youtube_draft_video_id or ""
+                    claim_fields.append("target_video_id")
+                order.save(update_fields=claim_fields)
                 order.review_item = item
 
             logger.info(

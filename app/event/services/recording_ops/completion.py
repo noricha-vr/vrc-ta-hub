@@ -32,6 +32,7 @@ from .stop_queue import (
     next_stop_target_video_id,
     preserve_unstopped_video_id,
     record_partial_or_late_apply_edl_output,
+    remove_pending_stop_video_id,
 )
 
 logger = logging.getLogger(__name__)
@@ -147,7 +148,30 @@ def _apply_succeeded_order(
     order.error_message = ""
     if result_video_id:
         prior_vid = item.youtube_draft_video_id
-        if preserve_unstopped_video_id(item, prior_vid, result_video_id):
+        # ワーカーが claim 時点の旧ドラフト（order.target_video_id）を削除して新動画へ置換完了した正規パス。
+        # PRIVATE_FIXED 時は既存の状態遷移テストを維持するため保守的に除外する。
+        prior_replaced_by_worker = (
+            order.order_type == RecordingEditOrder.OrderType.APPLY_EDL
+            and consent_valid
+            and derived_status != RecordingReviewItem.ReviewStatus.PRIVATE_FIXED
+            and bool(prior_vid)
+            and prior_vid != result_video_id
+            and prior_vid == order.target_video_id
+        )
+        if prior_replaced_by_worker:
+            if remove_pending_stop_video_id(item, prior_vid):
+                item_fields.append("pending_stop_video_ids")
+            logger.info(
+                "recording_order_prior_video_replaced",
+                extra={
+                    "event_type": "recording_order_prior_video_replaced",
+                    "order_id": order.pk,
+                    "event_detail_id": order.event_detail_id,
+                    "prior_video_id": prior_vid,
+                    "result_video_id": result_video_id,
+                },
+            )
+        elif preserve_unstopped_video_id(item, prior_vid, result_video_id):
             item_fields.append("pending_stop_video_ids")
         item.youtube_draft_video_id = result_video_id
         item_fields.append("youtube_draft_video_id")
