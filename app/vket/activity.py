@@ -86,6 +86,38 @@ def _bounded_lines(lines: list[str], limit: int) -> str:
     return '\n'.join(included)
 
 
+DISCORD_CONTENT_LIMIT = 2000
+
+
+def _format_presentation(entry: tuple) -> str:
+    speaker, theme, start, duration, _status = entry
+    return (
+        f'{_short(speaker)} / {_short(theme)} / '
+        + (f'{start:%H:%M}' if start else '時刻未定')
+        + f'（{duration}分）'
+    )
+
+
+def _presentation_diff_lines(before: dict | None, after: dict) -> list[str]:
+    """新規申込み以外で起きた発表の追加・変更・取り下げ行を返す"""
+    if before is None or (not before['is_applied'] and after['is_applied']):
+        return []
+    old, new = before['presentations'], after['presentations']
+    lines = [
+        f'- 追加: {_format_presentation(entry)}'
+        for pk, entry in new.items() if pk not in old
+    ]
+    lines.extend(
+        f'- 変更: {_format_presentation(entry)}'
+        for pk, entry in new.items() if pk in old and old[pk] != entry
+    )
+    lines.extend(
+        f'- 取り下げ: {_format_presentation(entry)}'
+        for pk, entry in old.items() if pk not in new
+    )
+    return lines
+
+
 def notify_activity(
     collaboration: VketCollaboration, community_name: str,
     before: dict | None, after: dict, pair_lines: list[str],
@@ -106,11 +138,15 @@ def notify_activity(
         f"参加日程（希望）: {schedule}\n"
         f"参加状態: {dict(VketParticipation.Lifecycle.choices).get(after['lifecycle'], after['lifecycle'])}"
     )
-    lines = [
-        f"- {_short(speaker)} / {_short(theme)} / "
-        + (f'{start:%H:%M}' if start else '時刻未定') + f'（{duration}分）'
-        for speaker, theme, start, duration, status in after['presentations'].values()
-    ]
+    diff_lines = _presentation_diff_lines(before, after)
+    if diff_lines:
+        diff_header = '\n変更内容:\n'
+        diff_limit = DISCORD_CONTENT_LIMIT - len(content) - len(diff_header)
+        if diff_limit > 0:
+            bounded = _bounded_lines(diff_lines, diff_limit)
+            if len(bounded) <= diff_limit:
+                content += diff_header + bounded
+    lines = [f'- {_format_presentation(entry)}' for entry in after['presentations'].values()]
     manage_url = build_site_url(reverse('vket:manage_schedule', kwargs={'pk': collaboration.pk}))
     manage_link = f'[管理画面を開く]({manage_url})'
     # リンクを含む埋め込み全体（6000文字）と各欄の上限に収める。
