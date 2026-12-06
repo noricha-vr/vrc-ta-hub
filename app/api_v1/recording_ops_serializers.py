@@ -150,6 +150,8 @@ class ProxyDownloadUrlResponseSerializer(serializers.Serializer):
     has_latest_order_failed = serializers.BooleanField()
     has_pending_stop_videos = serializers.BooleanField()
     compensating_stop_pending = serializers.BooleanField()
+    cached_transcript_video_id = serializers.CharField(allow_blank=True)
+    cached_transcript_sha256 = serializers.CharField(allow_blank=True)
 
 
 class RecordingEditOrderCreateRequestSerializer(serializers.Serializer):
@@ -268,3 +270,46 @@ class RecordingOpsErrorSerializer(serializers.Serializer):
     detail = serializers.CharField()
     code = serializers.CharField()
     current = serializers.DictField(required=False)
+
+
+class StalePendingStopListRequestSerializer(serializers.Serializer):
+    limit = StrictIntegerField(required=False, min_value=1, max_value=50, default=20)
+    after_review_item_id = StrictIntegerField(required=False, min_value=1)
+    detail_id = StrictIntegerField(required=False, min_value=1)
+
+
+class StalePendingStopItemSerializer(serializers.Serializer):
+    event_detail_id = serializers.IntegerField()
+    review_item_id = serializers.IntegerField()
+    edl_revision = serializers.IntegerField()
+    youtube_draft_video_id = serializers.CharField()
+    stale_video_ids = serializers.ListField(child=serializers.CharField())
+
+
+class StalePendingStopListResponseSerializer(serializers.Serializer):
+    items = StalePendingStopItemSerializer(many=True)
+    next_after_review_item_id = serializers.IntegerField(allow_null=True)
+    has_more = serializers.BooleanField()
+
+
+class StrictVideoIdField(serializers.RegexField):
+    def __init__(self, **kwargs):
+        super().__init__(r"\A[A-Za-z0-9_-]{11}\Z", trim_whitespace=False, **kwargs)
+
+    def to_internal_value(self, data):
+        if not isinstance(data, str):
+            self.fail("invalid")
+        return super().to_internal_value(data)
+
+
+class StalePendingStopAckRequestSerializer(serializers.Serializer):
+    expected_revision = StrictIntegerField(min_value=1, max_value=MAX_REVISION)
+    expected_draft_video_id = StrictVideoIdField()
+    video_ids = serializers.ListField(child=StrictVideoIdField(), min_length=1, max_length=50)
+
+
+class StalePendingStopAckResponseSerializer(serializers.Serializer):
+    event_detail_id = serializers.IntegerField()
+    cleared_video_ids = serializers.ListField(child=serializers.CharField())
+    remaining_pending_stop_count = serializers.IntegerField()
+    has_pending_stop_videos = serializers.BooleanField()

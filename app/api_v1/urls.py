@@ -12,6 +12,8 @@ from .recording_ops_publish_views import RecordingOpsMarkPublishedAPIView
 from .recording_ops_snapshot_views import RecordingOpsSnapshotCreateAPIView
 from .recording_ops_views import (
     RecordingEditOrderClaimAPIView,
+    RecordingStalePendingStopListAPIView,
+    RecordingStalePendingStopAckAPIView,
     RecordingEditOrderCompleteAPIView,
     RecordingEditOrderCreateAPIView,
     RecordingProxyDownloadUrlAPIView,
@@ -33,6 +35,8 @@ urlpatterns = [
     path('bot-installation/', BotInstallationAPIView.as_view(), name='bot-installation'),
     path('bot-installation/status/', BotInstallationStatusAPIView.as_view(), name='bot-installation-status'),
     path('recurrence-preview/', RecurrencePreviewAPIView.as_view(), name='recurrence-preview'),
+    path('recording-ops/pending-stops/list/', RecordingStalePendingStopListAPIView.as_view(), name='recording-ops-pending-stops-list'),
+    path('recording-ops/items/<int:detail_id>/ack-stopped-videos/', RecordingStalePendingStopAckAPIView.as_view(), name='recording-ops-ack-stopped-videos'),
     path(
         'recording-ops/items/<int:detail_id>/proxy-upload-url/',
         RecordingProxyUploadUrlAPIView.as_view(),

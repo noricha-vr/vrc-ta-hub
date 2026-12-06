@@ -2360,6 +2360,9 @@ class RecordingOpsAPITest(TestCase):
         paths = payload["paths"]
 
         machine_only = [
+            ("/api/v1/recording-ops/pending-stops/list/", "post"),
+            ("/api/v1/recording-ops/items/{detail_id}/ack-stopped-videos/", "post"),
+            ("/api/v1/recording-ops/items/{detail_id}/mark-published/", "post"),
             ("/api/v1/recording-ops/items/{detail_id}/proxy-upload-url/", "post"),
             ("/api/v1/recording-ops/items/{detail_id}/", "put"),
             ("/api/v1/recording-ops/orders/claim/", "post"),
@@ -2368,6 +2371,13 @@ class RecordingOpsAPITest(TestCase):
         for path, method in machine_only:
             self.assertIn(path, paths)
             self.assertEqual(paths[path][method]["security"], [{"APIKeyAuth": []}])
+
+        schemas = payload["components"]["schemas"]
+        self.assertEqual(set(schemas["StalePendingStopItem"]["required"]), {
+            "event_detail_id", "review_item_id", "edl_revision", "youtube_draft_video_id", "stale_video_ids"})
+        self.assertIn("transcript", schemas["RecordingOpsMarkPublishedRequestRequest"]["properties"])
+        self.assertTrue({"cached_transcript_video_id", "cached_transcript_sha256"}.issubset(
+            schemas["ProxyDownloadUrlResponse"]["properties"]))
 
         staff_paths = [
             ("/api/v1/recording-ops/items/{detail_id}/proxy-url/", "get"),
