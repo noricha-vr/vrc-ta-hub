@@ -42,17 +42,22 @@ def find_expectation_failures(client, checks):
         if expected_status is not None and response.status_code != expected_status:
             failures.append(f'{label}: status {response.status_code} != {expected_status}')
             continue
-        expect_body = check.get('expect_body')
-        if expect_body is not None and expect_body not in response.content.decode('utf-8'):
-            failures.append(f'{label}: 本文に {expect_body!r} が無い')
+        body = response.content.decode('utf-8')
+        expected_bodies = []
+        if check.get('expect_body') is not None:
+            expected_bodies.append(check['expect_body'])
+        expected_bodies.extend(check.get('expect_body_all') or [])
+        for expect_body in expected_bodies:
+            if expect_body not in body:
+                failures.append(f'{label}: 本文に {expect_body!r} が無い')
     return failures
 
 
 class DeployCheckExpectBodyTest(TestCase):
     def test_every_expect_body_is_present_in_current_pages(self):
-        """今のコードで、toml の各 expect_body がページ本文に含まれる。"""
+        """今のコードで、toml の各 expect_body / expect_body_all がページ本文に含まれる。"""
         checks = _load_checks()
-        self.assertGreaterEqual(len(checks), 8)
+        self.assertGreaterEqual(len(checks), 5)
         failures = find_expectation_failures(self.client, checks)
         self.assertEqual(
             failures, [],
@@ -71,3 +76,16 @@ class DeployCheckExpectBodyTest(TestCase):
         failures = find_expectation_failures(self.client, checks)
         self.assertEqual(len(failures), 1)
         self.assertIn('X1', failures[0])
+
+    def test_detects_expect_body_all_missing_from_page(self):
+        """expect_body_all の一部が欠けていれば失敗として検出される。"""
+        checks = [{
+            'id': 'X2', 'name': 'ヘルス', 'level': 'critical', 'method': 'GET',
+            'url': f'https://{PRODUCTION_HOST}/health',
+            'expect_status': 200,
+            'expect_body_all': ['"db": "ok"', '"missing_field": "ok"'],
+        }]
+        failures = find_expectation_failures(self.client, checks)
+        self.assertEqual(len(failures), 1)
+        self.assertIn('X2', failures[0])
+        self.assertIn('missing_field', failures[0])

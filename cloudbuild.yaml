@@ -19,6 +19,9 @@ steps:
       - '1'
       - '--memory'
       - '1Gi'
+      # コールドスタート時の急激な並列スケールによる DB 接続数スパイクを抑える
+      - '--max-instances'
+      - '2'
       - '--region'
       - 'asia-northeast1'
       - '--image'

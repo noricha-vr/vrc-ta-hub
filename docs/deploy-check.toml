@@ -58,31 +58,20 @@ expect_status = 200
 expect_body = "VRChat 技術・学術系イベントHub"
 
 # /health は cache 失敗でも status=ok を返す設計（app/ta_hub/health.py）。
+# migration 未適用（DatabaseCache のテーブル不在）は shared_cache でしか検知できない。
+# 1 回のリクエストで全フィールドをまとめて検証し、カナリア検証時の DB 負荷を抑える。
 [[checks.critical]]
 id = "C2"
-name = "ヘルスチェック（DB）"
+name = "ヘルスチェック（DB・キャッシュ・総合ステータス）"
 url = "https://vrc-ta-hub.com/health"
 method = "GET"
 expect_status = 200
-expect_body = "\"db\": \"ok\""
-
-# migration 未適用（DatabaseCache のテーブル不在）はここでしか検知できない。
-# cache フィールドは常に LocMem の healthcheck alias を見るため、テーブルが無くても ok を返す。
-[[checks.critical]]
-id = "C3"
-name = "ヘルスチェック（共有キャッシュ）"
-url = "https://vrc-ta-hub.com/health"
-method = "GET"
-expect_status = 200
-expect_body = "\"shared_cache\": \"ok\""
-
-[[checks.critical]]
-id = "C4"
-name = "ヘルスチェック（cache）"
-url = "https://vrc-ta-hub.com/health"
-method = "GET"
-expect_status = 200
-expect_body = "\"cache\": \"ok\""
+expect_body_all = [
+  "\"db\": \"ok\"",
+  "\"shared_cache\": \"ok\"",
+  "\"cache\": \"ok\"",
+  "\"status\": \"ok\"",
+]
 
 # DatabaseCache に実際に依存するため、即時モード（critical のみ実行）でも検知したい。
 [[checks.critical]]
@@ -92,14 +81,6 @@ url = "https://vrc-ta-hub.com/account/login/"
 method = "GET"
 expect_status = 200
 expect_body = "csrfmiddlewaretoken"
-
-[[checks.critical]]
-id = "C6"
-name = "ヘルスチェック（総合ステータス）"
-url = "https://vrc-ta-hub.com/health"
-method = "GET"
-expect_status = 200
-expect_body = "\"status\": \"ok\""
 
 [[checks.important]]
 id = "I1"
@@ -136,7 +117,7 @@ impact = "サイト全体が閲覧不可"
 
 [[critical_paths]]
 priority = "P0"
-check_id = "C3"
+check_id = "C2"
 feature = "ヘルスチェック /health"
 impact = "Cloud Run がインスタンスを異常判定"
 
