@@ -253,3 +253,75 @@ class RecordingOpsMarkPublishedAPITest(TestCase):
         resp = APIClient().get(reverse("schema"), HTTP_ACCEPT="application/vnd.oai.openapi+json")
         self.assertEqual(resp.status_code, 200)
         self.assertIn("/api/v1/recording-ops/items/{detail_id}/mark-published/", resp.json()["paths"])
+
+    def test_already_published_stops_and_atomic_transcript(self):
+        detail = self._make_detail()
+        item = self._make_item(detail, review_status=RecordingReviewItem.ReviewStatus.PUBLISHED,
+                               youtube_draft_privacy=RecordingReviewItem.YouTubePrivacy.PUBLIC)
+        for pending, compensating in ((['oldUnl00001'], False), ([], True)):
+            RecordingReviewItem.objects.filter(pk=item.pk).update(pending_stop_video_ids=pending, compensating_stop_pending=compensating)
+            response = self._client(self.super_write_key).post(self._url(detail.pk), {'video_id': 'dQw4w9WgXcQ', 'transcript': '字幕'}, format='json')
+            self.assertEqual((response.status_code, response.json()['code']), (409, 'pending_stop_exists'))
+            detail.refresh_from_db()
+            self.assertFalse(detail.youtube_url)
+            self.assertFalse(detail.cached_transcript)
+        RecordingReviewItem.objects.filter(pk=item.pk).update(pending_stop_video_ids=[], compensating_stop_pending=False)
+        response = self._client(self.super_write_key).post(self._url(detail.pk), {'video_id': 'dQw4w9WgXcQ', 'transcript': '字幕'}, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+        detail.refresh_from_db()
+        self.assertEqual(detail.video_id, 'dQw4w9WgXcQ')
+        self.assertEqual((detail.cached_transcript, detail.cached_transcript_video_id), ('字幕', 'dQw4w9WgXcQ'))
+
+    def test_revoked_consent_does_not_store_transcript(self):
+        detail = self._make_detail(recording_policy=EventDetail.RecordingPolicy.FORBIDDEN)
+        self._make_item(detail)
+        response = self._client(self.super_write_key).post(self._url(detail.pk), {'video_id': 'dQw4w9WgXcQ', 'transcript': '字幕'}, format='json')
+        self.assertEqual((response.status_code, response.json()['code']), (409, 'consent_revoked_stop_enqueued'))
+        detail.refresh_from_db()
+        self.assertFalse(detail.youtube_url)
+        self.assertFalse(detail.cached_transcript)
+
+    def test_transcript_failure_rolls_back_published_url_and_state(self):
+        from unittest.mock import patch
+        detail = self._make_detail()
+        item = self._make_item(detail)
+        with patch('api_v1.serializers.EventDetailWriteSerializer._store_transcript', side_effect=RuntimeError('failure')):
+            with self.assertRaises(RuntimeError):
+                self._client(self.super_write_key).post(self._url(detail.pk), {'video_id': 'dQw4w9WgXcQ', 'transcript': '字幕'}, format='json')
+        detail.refresh_from_db()
+        item.refresh_from_db()
+        self.assertFalse(detail.youtube_url)
+        self.assertFalse(detail.cached_transcript)
+        self.assertEqual(item.review_status, RecordingReviewItem.ReviewStatus.UNLISTED_SCHEDULED)
+
+    def test_failed_stop_after_conflict_cannot_restore_url(self):
+        detail = self._make_detail(youtube_url='https://www.youtube.com/watch?v=dQw4w9WgXcQ')
+        item = self._make_item(detail)
+        order = RecordingEditOrder.objects.create(review_item=item, event_detail=detail,
+            order_type=RecordingEditOrder.OrderType.STOP_PUBLISH, target_video_id='dQw4w9WgXcQ',
+            base_revision=1, target_revision=2, status=RecordingEditOrder.Status.RUNNING,
+            active_lock_key=f'item:{item.pk}', started_at=timezone.now())
+        client = self._client(self.super_write_key)
+        response = client.post(self._url(detail.pk), {'video_id': 'dQw4w9WgXcQ'}, format='json')
+        self.assertEqual((response.status_code, response.json()['code']), (409, 'active_stop_publish_in_progress'))
+        RecordingEditOrder.objects.filter(pk=order.pk).update(status=RecordingEditOrder.Status.FAILED, active_lock_key=None)
+        response = client.post(self._url(detail.pk), {'video_id': 'dQw4w9WgXcQ', 'transcript': '字幕'}, format='json')
+        self.assertEqual((response.status_code, response.json()['code']), (409, 'pending_stop_exists'))
+        detail.refresh_from_db()
+        self.assertFalse(detail.youtube_url)
+        self.assertFalse(detail.cached_transcript)
+
+    def test_mismatched_existing_youtube_url_rejected_before_publish_or_transcript(self):
+        detail = self._make_detail(youtube_url='https://www.youtube.com/watch?v=otherVid001')
+        item = self._make_item(detail)
+        response = self._client(self.super_write_key).post(
+            self._url(detail.pk),
+            {'video_id': 'dQw4w9WgXcQ', 'transcript': '字幕'},
+            format='json',
+        )
+        self.assertEqual((response.status_code, response.json()['code']), (409, 'video_id_mismatch'))
+        detail.refresh_from_db()
+        item.refresh_from_db()
+        self.assertEqual(detail.youtube_url, 'https://www.youtube.com/watch?v=otherVid001')
+        self.assertFalse(detail.cached_transcript)
+        self.assertEqual(item.review_status, RecordingReviewItem.ReviewStatus.UNLISTED_SCHEDULED)

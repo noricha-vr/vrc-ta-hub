@@ -171,3 +171,147 @@ class ApplyEdlPendingStopBoundaryTest(TestCase):
                 status=RecordingEditOrder.Status.QUEUED,
             ).exists()
         )
+
+
+class StalePendingStopAPITest(ApplyEdlPendingStopBoundaryTest):
+    def _list(self, data=None, client=None):
+        return (client or self._client()).post(reverse('recording-ops-pending-stops-list'), data or {}, format='json')
+
+    def _ack(self, item, ids, client=None):
+        return (client or self._client()).post(
+            reverse('recording-ops-ack-stopped-videos', kwargs={'detail_id': self.detail.pk}),
+            {'expected_revision': item.edl_revision, 'expected_draft_video_id': item.youtube_draft_video_id, 'video_ids': ids}, format='json')
+
+    def test_list_ack_and_idempotency(self):
+        item = self._setup_unlisted_item('newUnl00002', ['oldUnl00001'])
+        result = self._list().json()
+        self.assertEqual(result['items'], [{'event_detail_id': self.detail.pk, 'review_item_id': item.pk,
+            'edl_revision': item.edl_revision, 'youtube_draft_video_id': 'newUnl00002', 'stale_video_ids': ['oldUnl00001']}])
+        self.assertFalse(result['has_more'])
+        response = self._ack(item, ['oldUnl00001'])
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.json()['cleared_video_ids'], ['oldUnl00001'])
+        self.assertFalse(response.json()['has_pending_stop_videos'])
+        self.assertEqual(self._ack(item, ['oldUnl00001']).json()['cleared_video_ids'], [])
+
+    def test_reference_protection_and_validation(self):
+        item = self._setup_unlisted_item('newUnl00002', ['oldUnl00001', 'other000001'])
+        other = make_event_detail(self.event, status='approved', recording_policy=EventDetail.RecordingPolicy.PUBLIC)
+        for url in ('https://youtu.be/other000001', 'https://youtube.com/shorts/other000001', 'https://youtube.com/embed/other000001'):
+            EventDetail.objects.filter(pk=other.pk).update(youtube_url=url)
+            self.assertEqual(self._list().json()['items'][0]['stale_video_ids'], ['oldUnl00001'])
+            self.assertEqual(self._ack(item, ['oldUnl00001', 'other000001']).status_code, 400)
+            item.refresh_from_db()
+            self.assertEqual(item.pending_stop_video_ids, ['oldUnl00001', 'other000001'])
+        EventDetail.objects.filter(pk=other.pk).update(youtube_url='https://youtube.com/watch?v=unrelat0001&x=other000001')
+        self.assertEqual(self._list().json()['items'][0]['stale_video_ids'], ['oldUnl00001', 'other000001'])
+        for ids in ([], ['bad'], ['oldUnl00001'] * 51, ['oldUnl00001', 'newUnl00002']):
+            self.assertEqual(self._ack(item, ids).status_code, 400)
+
+    def test_state_rechecked_after_listing(self):
+        item = self._setup_unlisted_item('newUnl00002', ['oldUnl00001'])
+        self.assertEqual(len(self._list().json()['items']), 1)
+        RecordingReviewItem.objects.filter(pk=item.pk).update(youtube_draft_video_id='another0001')
+        self.assertEqual(self._ack(item, ['oldUnl00001']).status_code, 409)
+        RecordingReviewItem.objects.filter(pk=item.pk).update(youtube_draft_video_id=item.youtube_draft_video_id)
+        EventDetail.objects.filter(pk=self.detail.pk).update(recording_policy=EventDetail.RecordingPolicy.FORBIDDEN)
+        self.assertEqual(self._ack(item, ['oldUnl00001']).status_code, 403)
+        item.refresh_from_db()
+        self.assertEqual(item.pending_stop_video_ids, ['oldUnl00001'])
+
+    def test_orders_excluded_and_conflict(self):
+        item = self._setup_unlisted_item('newUnl00002', ['oldUnl00001'])
+        for order_type in RecordingEditOrder.OrderType.values:
+            order = RecordingEditOrder.objects.create(review_item=item, event_detail=self.detail, order_type=order_type,
+                base_revision=item.edl_revision, target_revision=item.edl_revision + 1, status=RecordingEditOrder.Status.QUEUED)
+            self.assertEqual(self._list().json()['items'], [])
+            self.assertEqual(self._ack(item, ['oldUnl00001']).status_code, 409)
+            order.delete()
+        item.refresh_from_db()
+        self.assertEqual(item.pending_stop_video_ids, ['oldUnl00001'])
+
+    def test_authentication(self):
+        item = self._setup_unlisted_item('newUnl00002', ['oldUnl00001'])
+        read, key = APIKey.create_with_raw_key(user=self.superuser, name='read')
+        read.scope = APIKey.SCOPE_READ
+        read.save(update_fields=['scope'])
+        staff = make_user(user_name='pendingstaff', email='pendingstaff@example.com', is_staff=True)
+        _, staff_key = APIKey.create_with_raw_key(user=staff, name='staff')
+        clients = [APIClient(), APIClient(), APIClient(), APIClient()]
+        clients[0].credentials(HTTP_X_API_KEY=key)
+        clients[1].credentials(HTTP_X_API_KEY=staff_key)
+        clients[2].force_login(self.superuser)
+        for client in clients:
+            self.assertIn(self._list(client=client).status_code, (401, 403))
+            self.assertIn(self._ack(item, ['oldUnl00001'], client=client).status_code, (401, 403))
+        self.assertEqual(self._list().status_code, 200)
+
+    def test_proxy_transcript_metadata(self):
+        import hashlib
+        item = self._setup_unlisted_item()
+        EventDetail.objects.filter(pk=self.detail.pk).update(cached_transcript='字幕', cached_transcript_video_id='oldUnl00001')
+        data = self._proxy_url(item)
+        self.assertEqual(data['cached_transcript_video_id'], 'oldUnl00001')
+        self.assertEqual(data['cached_transcript_sha256'], hashlib.sha256('字幕'.encode()).hexdigest())
+
+    def test_cursor_crosses_excluded_batch_and_active_order_on_other_item(self):
+        for index in range(51):
+            detail = make_event_detail(self.event, status='approved', recording_policy=EventDetail.RecordingPolicy.PUBLIC)
+            RecordingReviewItem.objects.create(event_detail=detail, review_status=RecordingReviewItem.ReviewStatus.NEEDS_REVIEW,
+                youtube_draft_video_id='newUnl00002', pending_stop_video_ids=['newUnl00002'])
+        item = self._setup_unlisted_item('newUnl00002', ['oldUnl00001'])
+        first = self._list({'limit': 1}).json()
+        self.assertEqual(first['items'][0]['review_item_id'], item.pk)
+        self.assertFalse(first['has_more'])
+        later_detail = make_event_detail(self.event, status='approved', recording_policy=EventDetail.RecordingPolicy.PUBLIC)
+        later = RecordingReviewItem.objects.create(event_detail=later_detail, review_status=RecordingReviewItem.ReviewStatus.NEEDS_REVIEW,
+            youtube_draft_video_id='different01', pending_stop_video_ids=['other000001'])
+        first = self._list({'limit': 1}).json()
+        self.assertTrue(first['has_more'])
+        second = self._list({'after_review_item_id': first['next_after_review_item_id']}).json()
+        self.assertEqual(second['items'][0]['review_item_id'], later.pk)
+        RecordingEditOrder.objects.create(review_item=later, event_detail=later_detail, order_type=RecordingEditOrder.OrderType.STOP_PUBLISH,
+            base_revision=1, target_revision=2, status=RecordingEditOrder.Status.QUEUED)
+        self.assertEqual(self._list().json()['items'][0]['review_item_id'], item.pk)
+
+    def test_other_community_reference_after_list_and_physical_deletion(self):
+        item = self._setup_unlisted_item('newUnl00002', ['oldUnl00001'])
+        self.assertEqual(len(self._list().json()['items']), 1)
+        community = make_community(name='別集会', status='approved', recording_allowed=True)
+        event = make_event(community, event_date=date(2026, 12, 6))
+        other = make_event_detail(event, status='approved', recording_policy=EventDetail.RecordingPolicy.PUBLIC)
+        EventDetail.objects.filter(pk=other.pk).update(youtube_url='https://youtu.be/oldUnl00001')
+        self.assertEqual(self._ack(item, ['oldUnl00001']).status_code, 400)
+        item.refresh_from_db()
+        self.assertEqual(item.pending_stop_video_ids, ['oldUnl00001'])
+        detail_id = self.detail.pk
+        self.detail.hard_delete()
+        self.detail.pk = detail_id
+        self.assertEqual(self._ack(item, ['oldUnl00001']).status_code, 404)
+
+    def test_scan_limit_returns_resume_cursor(self):
+        details = [make_event_detail(self.event, status='approved', recording_policy=EventDetail.RecordingPolicy.PUBLIC) for _ in range(501)]
+        RecordingReviewItem.objects.bulk_create([
+            RecordingReviewItem(event_detail=detail, review_status=RecordingReviewItem.ReviewStatus.NEEDS_REVIEW,
+                youtube_draft_video_id='newUnl00002', pending_stop_video_ids=['newUnl00002']) for detail in details
+        ])
+        first = self._list().json()
+        self.assertEqual(first['items'], [])
+        self.assertTrue(first['has_more'])
+        self.assertIsNotNone(first['next_after_review_item_id'])
+        second = self._list({'after_review_item_id': first['next_after_review_item_id']}).json()
+        self.assertEqual(second['items'], [])
+        self.assertFalse(second['has_more'])
+
+    def test_current_url_and_other_draft_references_are_protected(self):
+        item = self._setup_unlisted_item('newUnl00002', ['oldUnl00001', 'other000001'])
+        EventDetail.objects.filter(pk=self.detail.pk).update(youtube_url='https://youtu.be/oldUnl00001')
+        other = make_event_detail(self.event, status='approved', recording_policy=EventDetail.RecordingPolicy.PUBLIC)
+        RecordingReviewItem.objects.create(event_detail=other, youtube_draft_video_id='other000001')
+        self.assertEqual(self._list().json()['items'], [])
+        for vid in ('oldUnl00001', 'other000001'):
+            self.assertEqual(self._ack(item, [vid]).status_code, 400)
+        item.refresh_from_db()
+        self.assertEqual(item.pending_stop_video_ids, ['oldUnl00001', 'other000001'])
+        for ids in ([12345678901], ['oldUnl00001\n']):
+            self.assertEqual(self._ack(item, ids).status_code, 400)

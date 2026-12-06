@@ -20,6 +20,7 @@ from .views import IsSuperuser
 
 class RecordingOpsMarkPublishedRequestSerializer(serializers.Serializer):
     video_id = serializers.CharField(max_length=32, allow_blank=False)
+    transcript = serializers.CharField(required=False, allow_blank=True, max_length=200_000, trim_whitespace=False)
 
 
 class RecordingOpsMarkPublishedResponseSerializer(serializers.Serializer):
@@ -65,6 +66,7 @@ class RecordingOpsMarkPublishedAPIView(APIView):
             result = mark_recording_item_published(
                 detail_id,
                 video_id=serializer.validated_data["video_id"],
+                transcript=serializer.validated_data.get("transcript"),
             )
         except RecordingOpsError as exc:
             return _error_response(exc)

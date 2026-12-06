@@ -65,7 +65,10 @@
 
 - `POST /recording-ops/items/{detail_id}/proxy-upload-url/`: 外部録画クライアント向けの非公開 R2 署名 PUT URL 発給（スーパーユーザーの書き込み API キー限定。キー形式は `recording-proxy/{detail_id}/{uuid}.mp4`、有効期限は 900〜1800 秒にクランプ、既定 1200 秒）
 - `PUT /recording-ops/items/{detail_id}/`: プロキシメタ情報および EDL v1 状態の登録・更新（スーパーユーザーの書き込み API キー限定。既存項目の更新は `expected_revision` 必須、競合時は `409 Conflict`）
-- `GET /recording-ops/items/{detail_id}/proxy-url/`: 運営スタッフ向けの非公開 R2 署名 GET URL と現在 EDL v1 状態の取得（`is_staff` または `is_superuser` のセッション/API キー。期限切れは `410 Gone`）
+- `POST /recording-ops/pending-stops/list/`: 同意有効な未処理旧動画候補をカーソル付きで取得（管理者の書き込み API キー限定）。
+- `POST /recording-ops/items/{detail_id}/ack-stopped-videos/`: 停止確認済みの旧動画を消化（同意・リビジョン・参照を再検証。管理者の書き込み API キー限定）。他発表の参照は ACK のロック後の照会時点で見えるものを検査する。
+- `POST /recording-ops/items/{detail_id}/mark-published/`: 公開同期と任意の字幕を同一トランザクションで確定する。
+- `GET /recording-ops/items/{detail_id}/proxy-url/`: 運営スタッフ向けの非公開 R2 署名 GET URL と現在 EDL v1 状態の取得（`is_staff` または `is_superuser` のセッション/API キー。期限切れは `410 Gone`。字幕照合用に動画 ID と本文の SHA-256 を返す）
 - `POST /recording-ops/items/{detail_id}/orders/`: EDL v1 確定指示（`apply_edl` / `stop_publish`）のキュー登録（`is_staff` または `is_superuser`、API キー利用時は書き込みスコープ必須。`expected_revision` 必須、リビジョン不一致・未完了オーダー存在・公開済みロック中の `apply_edl` は `409 Conflict`。既存動画がある場合は同意撤回・論理削除後も `stop_publish` のみ登録可能）
 - `POST /recording-ops/review-items/{review_item_id}/stop-publish/`: 録画レビュー項目指定での `stop_publish` 再試行キュー登録（`is_staff` または `is_superuser`、API キー利用時は書き込みスコープ必須。親イベント等の物理削除により `event_detail` が NULL になった項目でも、`expected_revision` 指定で停止対象動画の再キュー登録が可能）
 - `POST /recording-ops/orders/claim/`: 待機中（`queued`）オーダーの 1 件リース取得（`running` へ遷移、スーパーユーザーの書き込み API キー限定。空の場合は `{"order": null}` を 200 で返却。開始から 30 分を超過した `running` オーダーは自動的に `failed` へ失効しロックを解放）

@@ -1,6 +1,7 @@
 """動画編集プロキシ R2 署名配信・EDL v1 確定指示キュー API ビュー。"""
 from __future__ import annotations
 
+import hashlib
 import re
 
 from django.shortcuts import get_object_or_404
@@ -38,10 +39,13 @@ from event.services.recording_ops.storage import (
     create_presigned_proxy_upload_url,
 )
 from event.services.recording_ops.worker import claim_next_edit_order
+from event.services.recording_ops.stop_queue import acknowledge_stopped_stale_videos, list_reconcilable_stale_pending_stops
 
 from .authentication import APIKeyAuthentication
 from .recording_ops_serializers import (
     ClaimedRecordingEditOrderSerializer,
+    StalePendingStopListRequestSerializer, StalePendingStopListResponseSerializer,
+    StalePendingStopAckRequestSerializer, StalePendingStopAckResponseSerializer,
     ProxyDownloadUrlResponseSerializer,
     ProxyUploadUrlRequestSerializer,
     ProxyUploadUrlResponseSerializer,
@@ -269,6 +273,8 @@ class RecordingProxyDownloadUrlAPIView(APIView):
             'has_latest_order_failed': latest_non_canceled == RecordingEditOrder.Status.FAILED,
             'has_pending_stop_videos': bool(pending_stop_videos),
             'compensating_stop_pending': bool(item.compensating_stop_pending),
+            'cached_transcript_video_id': detail.cached_transcript_video_id or '',
+            'cached_transcript_sha256': hashlib.sha256(detail.cached_transcript.encode('utf-8')).hexdigest() if detail.cached_transcript else '',
         }).data
         return Response(payload, status=status.HTTP_200_OK)
 
@@ -440,3 +446,37 @@ class RecordingEditOrderCompleteAPIView(APIView):
             return _error_response(exc)
 
         return Response(RecordingEditOrderSerializer(order).data, status=status.HTTP_200_OK)
+
+
+class RecordingStalePendingStopListAPIView(APIView):
+    authentication_classes = [APIKeyAuthentication]
+    permission_classes = [IsAuthenticated, IsSuperuser]
+    parser_classes = [JSONParser]
+
+    @extend_schema(tags=['Recording Ops'], request=StalePendingStopListRequestSerializer,
+                   responses={200: StalePendingStopListResponseSerializer, 400: RecordingOpsErrorSerializer, 403: RecordingOpsErrorSerializer})
+    def post(self, request):
+        serializer = StalePendingStopListRequestSerializer(data=_require_json_dict(request))
+        serializer.is_valid(raise_exception=True)
+        try:
+            result = list_reconcilable_stale_pending_stops(**serializer.validated_data)
+        except RecordingOpsError as exc:
+            return _error_response(exc)
+        return Response(StalePendingStopListResponseSerializer(result).data)
+
+
+class RecordingStalePendingStopAckAPIView(APIView):
+    authentication_classes = [APIKeyAuthentication]
+    permission_classes = [IsAuthenticated, IsSuperuser]
+    parser_classes = [JSONParser]
+
+    @extend_schema(tags=['Recording Ops'], request=StalePendingStopAckRequestSerializer,
+                   responses={200: StalePendingStopAckResponseSerializer, 400: RecordingOpsErrorSerializer, 403: RecordingOpsErrorSerializer, 404: RecordingOpsErrorSerializer, 409: RecordingOpsErrorSerializer})
+    def post(self, request, detail_id):
+        serializer = StalePendingStopAckRequestSerializer(data=_require_json_dict(request))
+        serializer.is_valid(raise_exception=True)
+        try:
+            result = acknowledge_stopped_stale_videos(detail_id, **serializer.validated_data)
+        except (RecordingOpsError, RecordingStorageError) as exc:
+            return _error_response(exc)
+        return Response(StalePendingStopAckResponseSerializer(result).data)

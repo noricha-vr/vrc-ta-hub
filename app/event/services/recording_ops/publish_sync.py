@@ -38,7 +38,7 @@ _ALLOWED_MARK_PUBLISHED_PRIVACIES = frozenset(
 )
 
 
-def mark_recording_item_published(detail_id: int, *, video_id: str) -> dict[str, Any]:
+def mark_recording_item_published(detail_id: int, *, video_id: str, transcript: str | None = None) -> dict[str, Any]:
     """YouTube 公開完了の事実を RecordingReviewItem に記録する。
 
     - プロキシ未登録の発表は 200 冪等スキップ（synced=False）。
@@ -141,6 +141,19 @@ def mark_recording_item_published(detail_id: int, *, video_id: str) -> dict[str,
                 current_state=serialize_item_state(item),
             )
         else:
+            pending_videos = [v for v in (item.pending_stop_video_ids or []) if isinstance(v, str) and v]
+            if item.compensating_stop_pending or pending_videos:
+                raise RecordingConflictError(
+                    "未処理の停止待ち動画または補償停止保留があるため公開同期できません。",
+                    code="pending_stop_exists", current_state=serialize_item_state(item),
+                )
+            existing_url = (detail.youtube_url or "").strip()
+            if existing_url and detail.video_id != normalized_video_id:
+                raise RecordingConflictError(
+                    "既存の公開 URL が公開対象の動画 ID と一致しません。",
+                    code="video_id_mismatch",
+                    current_state=serialize_item_state(item),
+                )
             # 2. 冪等成功: すでに同一動画で published / public 済み。
             if (
                 item.review_status == RecordingReviewItem.ReviewStatus.PUBLISHED
@@ -186,13 +199,6 @@ def mark_recording_item_published(detail_id: int, *, video_id: str) -> dict[str,
                         code="invalid_draft_privacy",
                         current_state=serialize_item_state(item),
                     )
-                pending_videos = [v for v in (item.pending_stop_video_ids or []) if isinstance(v, str) and v]
-                if item.compensating_stop_pending or pending_videos:
-                    raise RecordingConflictError(
-                        "未処理の停止待ち動画または補償停止保留があるため公開同期できません。",
-                        code="pending_stop_exists",
-                        current_state=serialize_item_state(item),
-                    )
                 if not item.youtube_draft_video_id or item.youtube_draft_video_id != normalized_video_id:
                     raise RecordingConflictError(
                         "登録済みの下書き動画 ID と公開動画 ID が一致しません。",
@@ -204,12 +210,6 @@ def mark_recording_item_published(detail_id: int, *, video_id: str) -> dict[str,
                 item.review_status = RecordingReviewItem.ReviewStatus.PUBLISHED
                 item.youtube_draft_privacy = RecordingReviewItem.YouTubePrivacy.PUBLIC
                 item.save(update_fields=["review_status", "youtube_draft_privacy", "updated_at"])
-
-                # EventDetail.youtube_url が未設定なら同期して記事生成キューも自動起票する
-                expected_url = f"https://www.youtube.com/watch?v={normalized_video_id}"
-                if not (detail.youtube_url or "").strip():
-                    detail.youtube_url = expected_url
-                    detail.save()
 
                 logger.info(
                     "recording_ops_mark_published",
@@ -228,6 +228,14 @@ def mark_recording_item_published(detail_id: int, *, video_id: str) -> dict[str,
                     "review_status": item.review_status,
                     "is_public_locked": item.is_public_locked,
                 }
+
+        if result_payload is not None and result_payload["synced"]:
+            if not (detail.youtube_url or "").strip():
+                detail.youtube_url = f"https://www.youtube.com/watch?v={normalized_video_id}"
+                detail.save()
+            if transcript and detail.video_id == normalized_video_id:
+                from api_v1.serializers import EventDetailWriteSerializer
+                EventDetailWriteSerializer._store_transcript(detail, transcript)
 
     if conflict_exc is not None:
         raise conflict_exc

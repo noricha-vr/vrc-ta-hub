@@ -4,7 +4,14 @@ from __future__ import annotations
 import copy
 import logging
 from datetime import datetime
-from typing import Any
+from typing import Any, Sequence
+
+from django.db import transaction
+from django.db.models import Exists, OuterRef, Q
+
+from event.youtube_urls import youtube_video_id
+from .locks import is_recording_consent_valid, lock_event_detail_or_none
+from .storage import RecordingConsentError
 
 from event.models import EventDetail, RecordingEditOrder, RecordingReviewItem
 
@@ -12,6 +19,9 @@ from .errors import (
     MAX_REVISION,
     ORDER_LEASE_TIMEOUT,
     RecordingValidationError,
+    RecordingConflictError,
+    RecordingNotFoundError,
+    validate_video_id,
     derive_review_status_on_success,
 )
 
@@ -448,3 +458,128 @@ def record_partial_or_late_apply_edl_output(
         source_order_id=order.pk,
         force_stop_if_idle=bool(reported_video_id),
     )
+
+
+def _batch_protected_video_owners(video_ids: Sequence[str]) -> tuple[dict[str, set[int]], dict[str, set[int]]]:
+    """候補動画 ID 群の他項目参照（draft / 公開 URL）をバッチ 2 クエリで集計する。"""
+    unique_ids = list(dict.fromkeys(v for v in video_ids if isinstance(v, str) and v))
+    if not unique_ids:
+        return {}, {}
+    draft_owners: dict[str, set[int]] = {}
+    for item_pk, vid in RecordingReviewItem.objects.filter(
+        youtube_draft_video_id__in=unique_ids
+    ).values_list("pk", "youtube_draft_video_id"):
+        draft_owners.setdefault(vid, set()).add(item_pk)
+    url_filter = Q()
+    for vid in unique_ids:
+        url_filter |= Q(youtube_url__contains=vid)
+    url_owners: dict[str, set[int]] = {}
+    for detail_pk, url in EventDetail.objects.filter(
+        deleted_at__isnull=True
+    ).exclude(youtube_url="").filter(url_filter).values_list("pk", "youtube_url"):
+        vid = youtube_video_id(url)
+        if vid:
+            url_owners.setdefault(vid, set()).add(detail_pk)
+    return draft_owners, url_owners
+
+
+def _is_protected_stale_video(
+    item: RecordingReviewItem,
+    detail: EventDetail,
+    video_id: str,
+    draft_owners: dict[str, set[int]],
+    url_owners: dict[str, set[int]],
+) -> bool:
+    if video_id in (item.youtube_draft_video_id, youtube_video_id(detail.youtube_url)):
+        return True
+    if any(owner_pk != item.pk for owner_pk in draft_owners.get(video_id, ())):
+        return True
+    if any(owner_pk != detail.pk for owner_pk in url_owners.get(video_id, ())):
+        return True
+    return False
+
+
+def list_reconcilable_stale_pending_stops(*, limit: int = 20, after_review_item_id: int | None = None, detail_id: int | None = None) -> dict:
+    if type(limit) is not int or not 1 <= limit <= 50:
+        raise RecordingValidationError("limit は 1 から 50 で指定してください。")
+    for value in (after_review_item_id, detail_id):
+        if value is not None and (type(value) is not int or value < 1):
+            raise RecordingValidationError("ID は正の整数で指定してください。")
+    active = RecordingEditOrder.objects.filter(review_item_id=OuterRef("pk"), status__in=RecordingEditOrder.ACTIVE_STATUSES)
+    qs = RecordingReviewItem.objects.filter(
+        event_detail__isnull=False, event_detail__deleted_at__isnull=True,
+        review_status__in=[RecordingReviewItem.ReviewStatus.UNLISTED_SCHEDULED, RecordingReviewItem.ReviewStatus.NEEDS_REVIEW],
+        public_locked_at__isnull=True, compensating_stop_pending=False,
+    ).exclude(youtube_draft_privacy=RecordingReviewItem.YouTubePrivacy.PUBLIC).exclude(
+        youtube_draft_video_id=""
+    ).exclude(pending_stop_video_ids=[]).filter(~Exists(active)).select_related("event_detail__event__community").order_by("pk")
+    if after_review_item_id is not None:
+        qs = qs.filter(pk__gt=after_review_item_id)
+    if detail_id is not None:
+        qs = qs.filter(event_detail_id=detail_id)
+    items, cursor, scanned = [], after_review_item_id, 0
+    while scanned < 500:
+        batch = list(qs.filter(pk__gt=cursor or 0)[:min(50, 500 - scanned)])
+        if not batch:
+            return {"items": items, "next_after_review_item_id": None, "has_more": False}
+        eligible = [
+            item for item in batch
+            if is_recording_consent_valid(item.event_detail) and not item.is_public_locked
+        ]
+        candidate_vids = [
+            v for item in eligible
+            for v in (item.pending_stop_video_ids or [])
+            if isinstance(v, str) and v and v not in (item.youtube_draft_video_id, youtube_video_id(item.event_detail.youtube_url))
+        ]
+        draft_owners, url_owners = _batch_protected_video_owners(candidate_vids)
+        eligible_pks = {item.pk for item in eligible}
+        for item in batch:
+            cursor = item.pk
+            scanned += 1
+            if item.pk in eligible_pks:
+                detail = item.event_detail
+                stale = [
+                    v for v in (item.pending_stop_video_ids or [])
+                    if isinstance(v, str) and v and not _is_protected_stale_video(item, detail, v, draft_owners, url_owners)
+                ]
+                if stale:
+                    items.append({"event_detail_id": detail.pk, "review_item_id": item.pk, "edl_revision": item.edl_revision, "youtube_draft_video_id": item.youtube_draft_video_id, "stale_video_ids": stale})
+                    if len(items) == limit:
+                        more = qs.filter(pk__gt=cursor).exists()
+                        return {"items": items, "next_after_review_item_id": cursor if more else None, "has_more": more}
+    more = qs.filter(pk__gt=cursor).exists() if cursor is not None else False
+    return {"items": items, "next_after_review_item_id": cursor if more else None, "has_more": more}
+
+
+def acknowledge_stopped_stale_videos(detail_id: int, *, expected_revision: int, expected_draft_video_id: str, video_ids: Sequence[str]) -> dict:
+    if not isinstance(video_ids, (list, tuple)) or not 1 <= len(video_ids) <= 50:
+        raise RecordingValidationError("video_ids は 1〜50 件で指定してください。")
+    for vid in video_ids:
+        if not vid:
+            raise RecordingValidationError("動画 ID は必須です。")
+        validate_video_id(vid, "video_ids")
+    with transaction.atomic():
+        detail = lock_event_detail_or_none(detail_id, include_deleted=True)
+        if detail is None:
+            raise RecordingNotFoundError("対象の発表が見つかりません。")
+        item = RecordingReviewItem.objects.select_for_update().filter(event_detail=detail).first()
+        if item is None:
+            raise RecordingNotFoundError("対象の録画が見つかりません。")
+        if not is_recording_consent_valid(detail):
+            raise RecordingConsentError("録画の同意が無効です。")
+        if (item.is_public_locked or item.compensating_stop_pending
+            or item.review_status not in (RecordingReviewItem.ReviewStatus.UNLISTED_SCHEDULED, RecordingReviewItem.ReviewStatus.NEEDS_REVIEW)
+            or RecordingEditOrder.objects.filter(review_item=item, status__in=RecordingEditOrder.ACTIVE_STATUSES).exists()
+            or item.edl_revision != expected_revision or not item.youtube_draft_video_id
+            or item.youtube_draft_video_id != expected_draft_video_id):
+            raise RecordingConflictError("録画の状態が変更されています。")
+        draft_owners, url_owners = _batch_protected_video_owners(video_ids)
+        if any(_is_protected_stale_video(item, detail, vid, draft_owners, url_owners) for vid in video_ids):
+            raise RecordingValidationError("現行または他の発表が参照する動画は消化できません。")
+        pending = item.pending_stop_video_ids or []
+        cleared = list(dict.fromkeys(v for v in video_ids if v in pending))
+        if remove_pending_stop_video_id(item, *video_ids):
+            item.save(update_fields=["pending_stop_video_ids", "updated_at"])
+            logger.info("recording_stale_pending_stops_cleared", extra={"event_type": "recording_stale_pending_stops_cleared", "event_detail_id": detail.pk, "cleared_video_ids": cleared})
+        remaining = [v for v in (item.pending_stop_video_ids or []) if isinstance(v, str) and v]
+        return {"event_detail_id": detail.pk, "cleared_video_ids": cleared, "remaining_pending_stop_count": len(remaining), "has_pending_stop_videos": bool(remaining)}
