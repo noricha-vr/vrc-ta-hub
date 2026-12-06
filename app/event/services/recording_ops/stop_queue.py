@@ -517,27 +517,30 @@ def list_reconcilable_stale_pending_stops(*, limit: int = 20, after_review_item_
         qs = qs.filter(pk__gt=after_review_item_id)
     if detail_id is not None:
         qs = qs.filter(event_detail_id=detail_id)
-    items, cursor, scanned = [], after_review_item_id, 0
+    items: list[dict[str, Any]] = []
+    cursor: int | None = after_review_item_id
+    scanned = 0
     while scanned < 500:
         batch = list(qs.filter(pk__gt=cursor or 0)[:min(50, 500 - scanned)])
         if not batch:
             return {"items": items, "next_after_review_item_id": None, "has_more": False}
-        eligible = [
-            item for item in batch
-            if is_recording_consent_valid(item.event_detail) and not item.is_public_locked
-        ]
+        eligible: dict[int, tuple[RecordingReviewItem, EventDetail]] = {}
+        for item in batch:
+            detail = item.event_detail
+            if detail is not None and is_recording_consent_valid(detail) and not item.is_public_locked:
+                eligible[item.pk] = (item, detail)
         candidate_vids = [
-            v for item in eligible
+            v for item, detail in eligible.values()
             for v in (item.pending_stop_video_ids or [])
-            if isinstance(v, str) and v and v not in (item.youtube_draft_video_id, youtube_video_id(item.event_detail.youtube_url))
+            if isinstance(v, str) and v and v not in (item.youtube_draft_video_id, youtube_video_id(detail.youtube_url))
         ]
         draft_owners, url_owners = _batch_protected_video_owners(candidate_vids)
-        eligible_pks = {item.pk for item in eligible}
         for item in batch:
             cursor = item.pk
             scanned += 1
-            if item.pk in eligible_pks:
-                detail = item.event_detail
+            pair = eligible.get(item.pk)
+            if pair is not None:
+                _, detail = pair
                 stale = [
                     v for v in (item.pending_stop_video_ids or [])
                     if isinstance(v, str) and v and not _is_protected_stale_video(item, detail, v, draft_owners, url_owners)
