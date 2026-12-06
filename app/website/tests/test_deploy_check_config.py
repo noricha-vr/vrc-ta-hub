@@ -70,12 +70,16 @@ class DeployCheckConfigTest(SimpleTestCase):
         DatabaseCache のテーブル未作成（migration 未適用）は shared_cache でしか
         検知できない。これが無いと、この設定ファイルを追加した意味が無くなる。
         """
-        bodies = {
-            check['expect_body']
-            for check in self._expectations_for('critical', '/health')
-        }
+        health_checks = self._expectations_for('critical', '/health')
+        self.assertEqual(len(health_checks), 1)
+        bodies = set()
+        for check in health_checks:
+            if 'expect_body' in check:
+                bodies.add(check['expect_body'])
+            bodies.update(check.get('expect_body_all', []))
         self.assertIn('"db": "ok"', bodies)
         self.assertIn('"shared_cache": "ok"', bodies)
+        self.assertIn('"cache": "ok"', bodies)
         self.assertIn('"status": "ok"', bodies)
 
     def test_login_page_is_critical(self):
