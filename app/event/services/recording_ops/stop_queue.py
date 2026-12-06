@@ -477,9 +477,9 @@ def _batch_protected_video_owners(video_ids: Sequence[str]) -> tuple[dict[str, s
     for detail_pk, url in EventDetail.objects.filter(
         deleted_at__isnull=True
     ).exclude(youtube_url="").filter(url_filter).values_list("pk", "youtube_url"):
-        vid = youtube_video_id(url)
-        if vid:
-            url_owners.setdefault(vid, set()).add(detail_pk)
+        parsed_vid = youtube_video_id(url)
+        if parsed_vid:
+            url_owners.setdefault(parsed_vid, set()).add(detail_pk)
     return draft_owners, url_owners
 
 
