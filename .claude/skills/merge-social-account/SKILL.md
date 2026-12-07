@@ -32,35 +32,9 @@ AskUserQuestion で以下を確認:
 
 ## 3. 対象データを確認・表示
 
-```bash
-docker compose -f docker-compose-production.yaml exec vrc-ta-hub python manage.py shell -c "
-from django.contrib.auth import get_user_model
-from allauth.socialaccount.models import SocialAccount
+移動元ユーザー（ID / Username / Email / Date Joined）、移動先ユーザー、移動元の `SocialAccount`（Provider / UID / User）を取得して表示する。
 
-User = get_user_model()
-
-# 移動元ユーザー（IDまたはメールで検索）
-source_user = User.objects.get(id=<SOURCE_ID>)  # または email='...'
-print('=== 移動元ユーザー ===')
-print(f'ID: {source_user.id}')
-print(f'Username: {source_user.username}')
-print(f'Email: {source_user.email}')
-print(f'Date Joined: {source_user.date_joined}')
-
-# 移動先ユーザー
-target_user = User.objects.get(id=<TARGET_ID>)  # または username='...'
-print('\n=== 移動先ユーザー ===')
-print(f'ID: {target_user.id}')
-print(f'Username: {target_user.username}')
-print(f'Email: {target_user.email}')
-print(f'Date Joined: {target_user.date_joined}')
-
-# SocialAccount情報
-print('\n=== SocialAccount ===')
-for sa in SocialAccount.objects.filter(user=source_user):
-    print(f'Provider: {sa.provider}, UID: {sa.uid}, User: {sa.user_id}')
-"
-```
+実行コマンドは [references/commands.md](references/commands.md) の「3. 対象データを確認・表示」を参照して実行する。
 
 ## 4. ユーザーに確認（必須）
 
@@ -79,47 +53,15 @@ for sa in SocialAccount.objects.filter(user=source_user):
 
 ## 5. マージ実行
 
-```bash
-docker compose -f docker-compose-production.yaml exec vrc-ta-hub python manage.py shell -c "
-from django.contrib.auth import get_user_model
-from allauth.socialaccount.models import SocialAccount
+ユーザーの確認後、`SocialAccount` の `user` を移動先ユーザーへ更新し、移動元ユーザーを削除する。
 
-User = get_user_model()
-
-source_user = User.objects.get(id=<SOURCE_ID>)
-target_user = User.objects.get(id=<TARGET_ID>)
-
-# SocialAccountの移動
-updated = SocialAccount.objects.filter(user=source_user).update(user=target_user)
-print(f'SocialAccount {updated}件を移動しました')
-
-# 移動元ユーザーの削除
-username = source_user.username
-source_user.delete()
-print(f'ユーザー {username} を削除しました')
-"
-```
+実行コマンドは [references/commands.md](references/commands.md) の「5. マージ実行」を参照して実行する。
 
 ## 6. 結果を確認
 
-```bash
-docker compose -f docker-compose-production.yaml exec vrc-ta-hub python manage.py shell -c "
-from django.contrib.auth import get_user_model
-from allauth.socialaccount.models import SocialAccount
+移動先ユーザーの現在状態（ID / Username / Email）と紐付いた `SocialAccount`（Provider / UID）を確認する。
 
-User = get_user_model()
-target_user = User.objects.get(id=<TARGET_ID>)
-
-print('=== 移動先ユーザーの現在の状態 ===')
-print(f'ID: {target_user.id}')
-print(f'Username: {target_user.username}')
-print(f'Email: {target_user.email}')
-
-print('\n=== 紐付いたSocialAccount ===')
-for sa in SocialAccount.objects.filter(user=target_user):
-    print(f'Provider: {sa.provider}, UID: {sa.uid}')
-"
-```
+実行コマンドは [references/commands.md](references/commands.md) の「6. 結果を確認」を参照して実行する。
 
 ## 7. 結果を報告
 
@@ -131,36 +73,10 @@ for sa in SocialAccount.objects.filter(user=target_user):
 
 ## トラブルシューティング
 
-### 移動先ユーザーに既に同じProviderのSocialAccountがある場合
+以下のケースでは実行前に追加確認・個別対処を行う。具体的な確認コマンドと手順は [references/troubleshooting.md](references/troubleshooting.md) を参照:
 
-```bash
-# 既存のSocialAccountを確認
-docker compose -f docker-compose-production.yaml exec vrc-ta-hub python manage.py shell -c "
-from allauth.socialaccount.models import SocialAccount
-for sa in SocialAccount.objects.filter(user_id=<TARGET_ID>):
-    print(f'{sa.provider}: {sa.uid}')
-"
-```
-
-この場合は移動元のSocialAccountを削除してから移動元ユーザーを削除する。
-
-### ユーザーに関連データがある場合
-
-移動元ユーザーに関連データ（投稿、コメント等）がある場合は、先に確認:
-
-```bash
-docker compose -f docker-compose-production.yaml exec vrc-ta-hub python manage.py shell -c "
-from django.contrib.auth import get_user_model
-User = get_user_model()
-user = User.objects.get(id=<SOURCE_ID>)
-
-# 関連オブジェクトを確認
-for rel in user._meta.related_objects:
-    related_name = rel.get_accessor_name()
-    count = getattr(user, related_name).count() if hasattr(getattr(user, related_name), 'count') else 'N/A'
-    print(f'{related_name}: {count}')
-"
-```
+- **移動先ユーザーに既に同じProviderのSocialAccountがある場合**: 移動先アカウントの既存 SocialAccount を確認し、移動元の SocialAccount を削除してから移動元ユーザーを削除する
+- **移動元ユーザーに関連データ（投稿、コメント等）がある場合**: 削除前に `user._meta.related_objects` で関連オブジェクト件数を確認する
 
 ## チェックリスト
 
