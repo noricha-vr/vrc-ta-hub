@@ -87,7 +87,9 @@ class VketAutoConfirmTests(VketApplyFlowBase):
         self.assertEqual(participation.confirmed_duration, 60)
         self.assertEqual(presentation.requested_start_time, time(22, 10))
         self.assertEqual(presentation.confirmed_start_time, time(21))
-        self.assertEqual(presentation.published_event_detail.speaker, '登壇者')
+        # 紐づけ済み発表の登壇者・テーマは申込み保存時に公開側へ即反映し、開始時刻は次の自動確定で反映する。
+        self.assertEqual(presentation.published_event_detail.speaker, '変更した登壇者')
+        self.assertEqual(presentation.published_event_detail.theme, '変更したテーマ')
         self.assertEqual(presentation.published_event_detail.start_time, time(21))
         self.assertEqual(self._run()['confirmed'], 1)
         self.send.assert_called_once()

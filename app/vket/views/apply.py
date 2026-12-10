@@ -30,8 +30,8 @@ from ..schedule import (
     get_schedule_buffer_minutes,
 )
 from ..activity import activity_snapshot, notify_activity
-from ..application_link import vket_input_warnings, active_presentations, is_normal_presentation
-from ..services import delete_requested_presentation
+from ..application_link import vket_input_warnings, active_presentations, is_normal_presentation, inactive_detail
+from ..services import delete_requested_presentation, sync_linked_detail_text
 from .overlap import warn_overlap
 from .helpers import (
     _apply_permissions_for_user,
@@ -323,6 +323,7 @@ class ApplyView(PublicParticipationShellMixin, LoginRequiredMixin, View):
             participation.requested_start_time = cleaned['requested_start_time']
             participation.requested_duration = cleaned['requested_duration']
 
+        old_slot_minutes = participation.lt_slot_minutes
         # 備考情報の保存
         if permissions.can_edit_lt:
             participation.organizer_note = cleaned.get('organizer_note', '')
@@ -345,6 +346,7 @@ class ApplyView(PublicParticipationShellMixin, LoginRequiredMixin, View):
             stale = self._save_presentations(
                 participation,
                 formset_data,
+                slot_changed=old_slot_minutes != participation.lt_slot_minutes,
             )
             if stale:
                 messages.warning(request, '別の画面で変更された発表があります。もう一度確認してください。')
@@ -357,6 +359,7 @@ class ApplyView(PublicParticipationShellMixin, LoginRequiredMixin, View):
         self,
         participation: VketParticipation,
         formset_data: list[dict],
+        *, slot_changed=False,
     ) -> bool:
         """希望の発表情報を保存する。表示後に消えた発表の行は触らず True を返す。"""
         existing = list(active_presentations(participation.presentations.select_related('published_event_detail')).order_by('order', 'id'))
@@ -380,13 +383,32 @@ class ApplyView(PublicParticipationShellMixin, LoginRequiredMixin, View):
                     delete_requested_presentation(presentation)
                 continue
             if presentation:
-                presentation.speaker = speaker
-                presentation.theme = theme
-                presentation.requested_start_time = row.get('lt_start_time')
-                presentation.duration = participation.lt_slot_minutes
-                presentation.save(update_fields=[
-                    'speaker', 'theme', 'requested_start_time', 'duration', 'updated_at',
-                ])
+                new_start_time = row.get('lt_start_time')
+                new_duration = (
+                    participation.lt_slot_minutes
+                    if (slot_changed or not presentation.published_event_detail_id)
+                    else presentation.duration
+                )
+                text_changed = presentation.speaker != speaker or presentation.theme != theme
+                updates = {}
+                if presentation.speaker != speaker:
+                    updates['speaker'] = speaker
+                if presentation.theme != theme:
+                    updates['theme'] = theme
+                if presentation.requested_start_time != new_start_time:
+                    updates['requested_start_time'] = new_start_time
+                if presentation.duration != new_duration:
+                    updates['duration'] = new_duration
+                if text_changed and presentation.published_event_detail_id and not inactive_detail(presentation):
+                    sync_linked_detail_text(participation, presentation, speaker=speaker, theme=theme)
+                if updates:
+                    for field_name, value in updates.items():
+                        setattr(presentation, field_name, value)
+                    if not text_changed and self._has_newer_detail_text_drift(presentation):
+                        # 本文未変更の保存で updated_at を巻き上げず、既存乖離の保護を維持する。
+                        VketPresentation.objects.filter(pk=presentation.pk).update(**updates)
+                    else:
+                        presentation.save(update_fields=[*updates.keys(), 'updated_at'])
             else:
                 presentation = VketPresentation.objects.create(
                     participation=participation,
@@ -400,6 +422,17 @@ class ApplyView(PublicParticipationShellMixin, LoginRequiredMixin, View):
             saved.append(presentation)
         self._fill_missing_lt_start_times(participation, saved)
         return stale
+
+    @staticmethod
+    def _has_newer_detail_text_drift(presentation: VketPresentation) -> bool:
+        """公開側がより新しい本文を持つ既存乖離状態か判定する。"""
+        if not presentation.published_event_detail_id or inactive_detail(presentation):
+            return False
+        detail = presentation.published_event_detail
+        return (
+            detail.updated_at > presentation.updated_at
+            and (presentation.theme, presentation.speaker) != (detail.theme, detail.speaker)
+        )
 
     @staticmethod
     def _fill_missing_lt_start_times(
@@ -418,7 +451,12 @@ class ApplyView(PublicParticipationShellMixin, LoginRequiredMixin, View):
                         candidate += timedelta(minutes=participation.lt_slot_minutes)
                     if candidate.date() == timezone.localdate():
                         presentation.requested_start_time = candidate.time()
-                        presentation.save(update_fields=['requested_start_time', 'updated_at'])
+                        if ApplyView._has_newer_detail_text_drift(presentation):
+                            VketPresentation.objects.filter(pk=presentation.pk).update(
+                                requested_start_time=presentation.requested_start_time,
+                            )
+                        else:
+                            presentation.save(update_fields=['requested_start_time', 'updated_at'])
                         current_time = presentation.requested_start_time
             if current_time is not None:
                 previous_time = current_time

@@ -3,6 +3,7 @@ import logging
 
 from django.db import transaction
 from django.db.models import F, Prefetch, prefetch_related_objects
+from utils.vrchat_time import get_vrchat_today
 
 from .models import VketCollaboration, VketParticipation, VketPresentation
 from .application_link import inactive_detail
@@ -52,11 +53,17 @@ def _needs_confirmation(participation, collaboration) -> bool:
             or detail.event_id != participation.published_event_id
             or detail.event.date != participation.confirmed_date
             or detail.start_time != presentation.confirmed_start_time
-            or (presentation.speaker, presentation.theme, presentation.duration) != (
-                detail.speaker, detail.theme, detail.duration,
-            )
+            or presentation.duration != detail.duration
         ):
             return True
+        if (presentation.speaker, presentation.theme) != (detail.speaker, detail.theme):
+            if detail.updated_at > presentation.updated_at:
+                logger.warning('vket_auto_confirm_overwrite_skipped', extra={
+                    'collaboration_id': collaboration.pk, 'participation_id': participation.pk,
+                    'presentation_id': presentation.pk, 'event_detail_id': detail.pk,
+                })
+            else:
+                return True
     return False
 
 
@@ -106,10 +113,15 @@ def _confirm_collaboration(collaboration_id) -> dict:
         participations, 'community', 'published_event',
         Prefetch('presentations', queryset=VketPresentation.objects.select_related('published_event_detail__event')),
     )
-    targets = [p for p in participations if _needs_confirmation(p, collaboration)]
-    # 取り下げは日程の成否によらず反映し、変更待ちの旧公開枠は確保しておく。
-    for participation in targets:
+    # 取り下げは過去回を含む全参加に先に反映する。
+    for participation in participations:
         apply_pending_presentation_deletions(participation)
+    today = get_vrchat_today()
+    def is_past(p):
+        dates = [d for d in (p.published_event.date if p.published_event_id else None,
+                             p.confirmed_date, p.requested_date) if d is not None]
+        return bool(dates) and all(d < today for d in dates)
+    targets = [p for p in participations if not is_past(p) and _needs_confirmation(p, collaboration)]
     accepted_blocks = _confirmed_blocks(participations)
     buffer_minutes = get_schedule_buffer_minutes(collaboration)
     confirmed_lines, overlap_lines = [], []

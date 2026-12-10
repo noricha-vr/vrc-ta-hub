@@ -201,7 +201,7 @@ class EventDetailFormCleanTest(TestCase):
         past_event = Event.objects.create(
             community=self.community,
             date=date.today() - timedelta(days=1),
-            start_time=time(22, 0),
+            start_time=time(21, 0),
             duration=60,
             weekday='Mon',
         )
@@ -211,7 +211,7 @@ class EventDetailFormCleanTest(TestCase):
             status='approved',
             theme='Past Theme',
             speaker='Past Speaker',
-            start_time=time(22, 0),
+            start_time=time(21, 0),
             duration=30,
         )
         TweetQueue.objects.all().delete()
@@ -228,7 +228,7 @@ class EventDetailFormCleanTest(TestCase):
             'detail_type': 'LT',
             'theme': 'Past Theme',
             'speaker': 'Past Speaker',
-            'start_time': '22:00',
+            'start_time': '21:00',
             'duration': 30,
             'slide_url': '',
             'youtube_url': '',
