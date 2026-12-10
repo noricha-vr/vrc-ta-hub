@@ -163,8 +163,26 @@ class VketPr1StopOverwriteTests(TestCase):
         self.assertEqual(self.detail.theme, '本番で先に直された正式タイトル')
         self.assertEqual(self.detail.speaker, '新発表者')
 
-        # 2. confirm_participation_schedule（運営確定: presentation.save の前に preserve 集合を確定）
+        # 2. confirm_participation_schedule（運営確定: 希望時刻だけ異なる場合でも updated_at を巻き上げない）
+        VketPresentation.objects.filter(pk=self.presentation.pk).update(requested_start_time=time(21, 0))
         self.participation.refresh_from_db()
+        with self.assertLogs('vket.services', level='WARNING') as logs:
+            confirm_participation_schedule(self.participation)
+        self.assertTrue(any('vket_publication_text_overwrite_preserved' in line for line in logs.output))
+        self.detail.refresh_from_db()
+        self.presentation.refresh_from_db()
+        self.assertEqual(self.detail.theme, '本番で先に直された正式タイトル')
+        self.assertEqual(self.detail.speaker, '新発表者')
+        self.assertEqual(self.presentation.updated_at, old_ts)
+
+        # 3. 日時をリセットせず連続で sync_participation_publication / auto_confirm_schedules を呼んでも保護が維持される
+        with self.assertLogs('vket.services', level='WARNING') as logs:
+            sync_participation_publication(self.participation)
+        self.assertTrue(any('vket_publication_text_overwrite_preserved' in line for line in logs.output))
+        self.detail.refresh_from_db()
+        self.assertEqual(self.detail.theme, '本番で先に直された正式タイトル')
+
+        # さらに運営が別時刻へ確定しても本文保護と時刻反映が両立し、次回同期でも戻らない
         with self.assertLogs('vket.services', level='WARNING') as logs:
             confirm_participation_schedule(self.participation, presentation_times={self.presentation.pk: time(21, 30)})
         self.assertTrue(any('vket_publication_text_overwrite_preserved' in line for line in logs.output))
@@ -173,14 +191,10 @@ class VketPr1StopOverwriteTests(TestCase):
         self.assertEqual(self.detail.speaker, '新発表者')
         self.assertEqual(self.detail.start_time, time(21, 30))
 
-        # 3. sync_participation_publication（ManagePublishView 相当の直接呼び出し）
-        VketPresentation.objects.filter(pk=self.presentation.pk).update(updated_at=old_ts)
-        EventDetail.all_objects.filter(pk=self.detail.pk).update(updated_at=new_ts)
-        with self.assertLogs('vket.services', level='WARNING') as logs:
-            sync_participation_publication(self.participation)
-        self.assertTrue(any('vket_publication_text_overwrite_preserved' in line for line in logs.output))
+        auto_confirm_schedules()
         self.detail.refresh_from_db()
         self.assertEqual(self.detail.theme, '本番で先に直された正式タイトル')
+        self.assertEqual(self.detail.speaker, '新発表者')
 
     def test_apply_view_updates_linked_detail_immediately_even_for_past_event_and_keeps_custom_duration(self):
         """申込み画面でのテーマ・発表者変更は過去回でも即 EventDetail に反映され、個別持ち時間は保持される。"""

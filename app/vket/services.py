@@ -233,7 +233,16 @@ def confirm_participation_schedule(
             presentation.requested_start_time = presentation.confirmed_start_time
             update_fields.append('requested_start_time')
         if before != (presentation.confirmed_start_time, presentation.status, presentation.requested_start_time):
-            presentation.save(update_fields=update_fields)
+            if presentation.pk in preserve_ids:
+                # 既存乖離の保護を次回同期でも維持するため、updated_at を巻き上げず対象列のみ更新する。
+                updates = {
+                    field_name: getattr(presentation, field_name)
+                    for field_name in update_fields
+                    if field_name != 'updated_at'
+                }
+                VketPresentation.objects.filter(pk=presentation.pk).update(**updates)
+            else:
+                presentation.save(update_fields=update_fields)
     participation._prefetched_objects_cache = {}
     changed = sync_participation_publication(participation, preserve_text_presentation_ids=preserve_ids).changed_index_data
     if changed:
