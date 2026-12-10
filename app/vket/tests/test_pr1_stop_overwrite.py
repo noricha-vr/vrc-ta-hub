@@ -504,3 +504,35 @@ class VketPr1StopOverwriteTests(TestCase):
         self.detail.refresh_from_db()
         self.assertEqual(self.detail.event_id, foreign_event.pk)
         self.assertEqual(self.detail.theme, '調整中')
+
+    def test_mirror_preserves_unresolved_text_drift_on_partial_or_non_text_edit(self):
+        """既存本文乖離がある状態で duration や片方の本文列だけ更新しても、未解消の本文乖離保護が外れない。"""
+        old_ts = timezone.now() - timedelta(hours=5)
+        new_ts = timezone.now() - timedelta(hours=1)
+        VketPresentation.objects.filter(pk=self.presentation.pk).update(
+            theme='調整中', speaker='旧発表者', updated_at=old_ts,
+        )
+        EventDetail.all_objects.filter(pk=self.detail.pk).update(
+            theme='公開側で更新済みの正式タイトル', speaker='新発表者', updated_at=new_ts,
+        )
+        self.detail.refresh_from_db()
+        self.detail.duration = 45
+        self.detail.save(update_fields=['duration', 'updated_at'])
+        self.presentation.refresh_from_db()
+        self.assertEqual(self.presentation.duration, 45)
+        self.assertEqual(self.presentation.updated_at, old_ts)
+
+        self.detail.speaker = '新発表者(更新)'
+        self.detail.save(update_fields=['speaker', 'updated_at'])
+        self.presentation.refresh_from_db()
+        self.assertEqual(self.presentation.speaker, '新発表者(更新)')
+        self.assertEqual(self.presentation.theme, '調整中')
+        self.assertEqual(self.presentation.updated_at, old_ts)
+
+        auto_confirm_schedules()
+        confirm_participation_schedule(self.participation)
+        sync_participation_publication(self.participation)
+        self.detail.refresh_from_db()
+        self.assertEqual(self.detail.theme, '公開側で更新済みの正式タイトル')
+        self.assertEqual(self.detail.speaker, '新発表者(更新)')
+        self.assertEqual(self.detail.duration, 45)

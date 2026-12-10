@@ -267,7 +267,16 @@ def mirror_linked_detail(detail, update_fields=None, *, previous=None):
             # 移動は自動で別参加へ採用しない。元参加の再同期から保護する。
             changes['status'] = VketPresentation.Status.SUBMITTED
         if changes:
-            changes['updated_at'] = timezone.now()
+            prev_updated_at = previous.get('updated_at') or detail.updated_at
+            after_theme = changes.get('theme', presentation.theme)
+            after_speaker = changes.get('speaker', presentation.speaker)
+            has_unresolved_drift = (
+                prev_updated_at is not None
+                and prev_updated_at > presentation.updated_at
+                and (after_theme, after_speaker) != (detail.theme, detail.speaker)
+            )
+            if not has_unresolved_drift:
+                changes['updated_at'] = timezone.now()
             VketPresentation.objects.filter(pk=presentation.pk).update(**changes)
     if detail.status == 'approved' and detail.deleted_at is None:
         for participation in normal_participations(detail):

@@ -129,7 +129,7 @@ def article_generation_request_values(now: Optional[datetime] = None) -> dict:
 PREVIOUS_VALUE_FIELDS = (
     'status', 'slide_url', 'youtube_url', 'slide_file', 'slide_source_file', 'speaker', 'theme', 'start_time',
     'duration', 'detail_type', 'event_id', 'event__date', 'event__community_id', 'article_consent', 'h1', 'contents',
-    'article_source_video_id', 'deleted_at', 'thumbnail_image',
+    'article_source_video_id', 'deleted_at', 'thumbnail_image', 'updated_at',
 )
 _PREVIOUS_VALUES_NOT_LOADED = object()
 
