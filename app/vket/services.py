@@ -83,6 +83,50 @@ def _detail_belongs_to(participation, detail):
     return application_participations(detail.event).filter(pk=participation.pk).exists()
 
 
+@transaction.atomic
+def sync_linked_detail_text(
+    participation: VketParticipation,
+    presentation: VketPresentation,
+    *,
+    speaker: str,
+    theme: str,
+) -> bool:
+    """申込み画面での発表者・演題変更を、所属確認のうえで公開詳細へ即時反映する。"""
+    if not presentation.published_event_detail_id:
+        return False
+    VketCollaboration.objects.select_for_update().get(pk=participation.collaboration_id)
+    VketParticipation.objects.select_for_update().get(pk=participation.pk)
+    detail = EventDetail.all_objects.filter(pk=presentation.published_event_detail_id).first()
+    if detail is None:
+        return False
+    Event.objects.select_for_update().get(pk=detail.event_id)
+    detail = EventDetail.all_objects.select_for_update().select_related('event').get(pk=detail.pk)
+    if detail.deleted_at is not None or detail.status != 'approved':
+        return False
+    if not _detail_belongs_to(participation, detail):
+        logger.warning('vket_linked_detail_text_sync_skipped', extra={
+            'collaboration_id': participation.collaboration_id, 'participation_id': participation.pk,
+            'presentation_id': presentation.pk, 'event_detail_id': detail.pk, 'event_id': detail.event_id,
+        })
+        return False
+    dirty_fields = []
+    if detail.theme != theme:
+        detail.theme = theme
+        dirty_fields.append('theme')
+    if detail.speaker != speaker:
+        detail.speaker = speaker
+        dirty_fields.append('speaker')
+    if not dirty_fields:
+        return False
+    detail._vket_publication_sync = True
+    try:
+        detail.save(update_fields=[*dirty_fields, 'updated_at'])
+    finally:
+        detail._vket_publication_sync = False
+    transaction.on_commit(clear_index_view_cache)
+    return True
+
+
 def matching_publication_detail(event, presentation):
     """別の発表が使っていない同一演題の公開詳細を選ぶ。"""
     key = (_normalized(presentation.speaker), _normalized(presentation.theme))

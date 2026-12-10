@@ -10,7 +10,7 @@ from django.utils import timezone
 from community.models import CommunityMember
 from event.forms.event_detail import EventDetailForm
 from event.models import EventDetail
-from tests.factories import make_community, make_event, make_user
+from tests.factories import make_community, make_event, make_event_detail, make_user
 from utils.vrchat_time import get_vrchat_today
 from vket.auto_confirm import auto_confirm_schedules
 from vket.models import VketCollaboration, VketParticipation, VketPresentation
@@ -62,8 +62,8 @@ class VketPr1StopOverwriteTests(TestCase):
             schedule_confirmed_at=timezone.now() - timedelta(days=5),
             published_event=self.event,
         )
-        self.detail = EventDetail.objects.create(
-            event=self.event,
+        self.detail = make_event_detail(
+            self.event,
             detail_type='LT',
             status='approved',
             start_time=time(22, 0),
@@ -237,8 +237,8 @@ class VketPr1StopOverwriteTests(TestCase):
         self.detail.save(update_fields=['event', 'updated_at'])
         self.detail._vket_publication_sync = False
 
-        removed_detail = EventDetail.objects.create(
-            event=past_event, detail_type='LT', status='approved',
+        removed_detail = make_event_detail(
+            past_event, detail_type='LT', status='approved',
             start_time=time(21, 30), duration=30, speaker='取り下げ者', theme='削除待ち',
         )
         removed_pres = VketPresentation.objects.create(
@@ -320,3 +320,173 @@ class VketPr1StopOverwriteTests(TestCase):
         self.assertIn('fields=theme', output)
         self.assertIn('newer=detail_newer', output)
         self.assertIn('total_linked=1 drift_count=1 detail_newer_count=1 presentation_newer_count=0', output)
+
+    def test_apply_save_without_text_change_preserves_existing_drift_protection(self):
+        """本文未変更の再保存・時刻変更・時刻自動補完で updated_at を巻き上げず既存乖離の保護を維持する。"""
+        old_ts = timezone.now() - timedelta(hours=5)
+        new_ts = timezone.now() - timedelta(hours=1)
+        VketPresentation.objects.filter(pk=self.presentation.pk).update(
+            theme='調整中',
+            speaker='ぶんちん',
+            updated_at=old_ts,
+        )
+        EventDetail.all_objects.filter(pk=self.detail.pk).update(
+            theme='公開側で更新済みの正式タイトル',
+            speaker='ぶんちん(公開)',
+            updated_at=new_ts,
+        )
+
+        self.client.force_login(self.owner)
+        with mock.patch('vket.activity._send_activity'):
+            # 1. 何も変えずそのまま再保存
+            res1 = self.client.post(
+                reverse('vket:apply', kwargs={'pk': self.collaboration.pk}),
+                {
+                    'requested_date': self.future_date.isoformat(),
+                    'requested_start_time': '21:00',
+                    'requested_duration': '90',
+                    'lt_slot_minutes': '30',
+                    'organizer_note': 'メモのみ更新',
+                    'lt-TOTAL_FORMS': '1',
+                    'lt-INITIAL_FORMS': '1',
+                    'lt-MIN_NUM_FORMS': '0',
+                    'lt-MAX_NUM_FORMS': '20',
+                    'lt-0-presentation_id': str(self.presentation.pk),
+                    'lt-0-speaker': 'ぶんちん',
+                    'lt-0-theme': '調整中',
+                    'lt-0-lt_start_time': '22:00',
+                },
+            )
+            self.assertEqual(res1.status_code, 302)
+            self.presentation.refresh_from_db()
+            self.assertEqual(self.presentation.updated_at, old_ts)
+
+            # 2. 本文は変えず希望時刻だけ変更して保存
+            res2 = self.client.post(
+                reverse('vket:apply', kwargs={'pk': self.collaboration.pk}),
+                {
+                    'requested_date': self.future_date.isoformat(),
+                    'requested_start_time': '21:00',
+                    'requested_duration': '90',
+                    'lt_slot_minutes': '30',
+                    'organizer_note': 'メモのみ更新',
+                    'lt-TOTAL_FORMS': '1',
+                    'lt-INITIAL_FORMS': '1',
+                    'lt-MIN_NUM_FORMS': '0',
+                    'lt-MAX_NUM_FORMS': '20',
+                    'lt-0-presentation_id': str(self.presentation.pk),
+                    'lt-0-speaker': 'ぶんちん',
+                    'lt-0-theme': '調整中',
+                    'lt-0-lt_start_time': '21:30',
+                },
+            )
+            self.assertEqual(res2.status_code, 302)
+            self.presentation.refresh_from_db()
+            self.assertEqual(self.presentation.requested_start_time, time(21, 30))
+            self.assertEqual(self.presentation.updated_at, old_ts)
+
+            # 3. 希望時刻を空で保存し _fill_missing_lt_start_times が自動補完しても updated_at 不変
+            res3 = self.client.post(
+                reverse('vket:apply', kwargs={'pk': self.collaboration.pk}),
+                {
+                    'requested_date': self.future_date.isoformat(),
+                    'requested_start_time': '21:00',
+                    'requested_duration': '90',
+                    'lt_slot_minutes': '30',
+                    'organizer_note': 'メモのみ更新',
+                    'lt-TOTAL_FORMS': '1',
+                    'lt-INITIAL_FORMS': '1',
+                    'lt-MIN_NUM_FORMS': '0',
+                    'lt-MAX_NUM_FORMS': '20',
+                    'lt-0-presentation_id': str(self.presentation.pk),
+                    'lt-0-speaker': 'ぶんちん',
+                    'lt-0-theme': '調整中',
+                    'lt-0-lt_start_time': '',
+                },
+            )
+            self.assertEqual(res3.status_code, 302)
+            self.presentation.refresh_from_db()
+            self.assertEqual(self.presentation.requested_start_time, time(21, 0))
+            self.assertEqual(self.presentation.updated_at, old_ts)
+
+        # 自動確定を回しても公開側の本文は上書きされない
+        auto_confirm_schedules()
+        self.detail.refresh_from_db()
+        self.assertEqual(self.detail.theme, '公開側で更新済みの正式タイトル')
+        self.assertEqual(self.detail.speaker, 'ぶんちん(公開)')
+
+    def test_apply_view_cannot_overwrite_moved_or_other_community_detail(self):
+        """別Event・別集会へ移動した公開詳細を元の申込み画面から書き換えられない。"""
+        # 1. 同一集会の別Eventへ移動（SUBMITTED 化）
+        other_event = make_event(
+            community=self.community,
+            event_date=self.future_date + timedelta(days=2),
+            start_time=time(21, 0),
+            duration=90,
+        )
+        self.detail.event = other_event
+        self.detail.save(update_fields=['event', 'updated_at'])
+
+        self.client.force_login(self.owner)
+        with mock.patch('vket.activity._send_activity'), self.assertLogs('vket.services', level='WARNING') as logs:
+            res = self.client.post(
+                reverse('vket:apply', kwargs={'pk': self.collaboration.pk}),
+                {
+                    'requested_date': self.future_date.isoformat(),
+                    'requested_start_time': '21:00',
+                    'requested_duration': '90',
+                    'lt_slot_minutes': '30',
+                    'organizer_note': '',
+                    'lt-TOTAL_FORMS': '1',
+                    'lt-INITIAL_FORMS': '1',
+                    'lt-MIN_NUM_FORMS': '0',
+                    'lt-MAX_NUM_FORMS': '20',
+                    'lt-0-presentation_id': str(self.presentation.pk),
+                    'lt-0-speaker': '改ざん発表者',
+                    'lt-0-theme': '改ざんタイトル',
+                    'lt-0-lt_start_time': '22:00',
+                },
+            )
+        self.assertEqual(res.status_code, 302)
+        self.assertTrue(any('vket_linked_detail_text_sync_skipped' in line for line in logs.output))
+        self.detail.refresh_from_db()
+        self.assertEqual(self.detail.theme, '調整中')
+        self.assertEqual(self.detail.speaker, 'ぶんちん')
+
+        # 2. 別集会の Event へ移動した詳細も、元の参加の申込み画面からは書き換えられない
+        other_community = make_community(name='別集会')
+        foreign_event = make_event(
+            community=other_community,
+            event_date=self.future_date + timedelta(days=3),
+            start_time=time(21, 0),
+            duration=90,
+        )
+        EventDetail.all_objects.filter(pk=self.detail.pk).update(event=foreign_event)
+        VketPresentation.objects.filter(pk=self.presentation.pk).update(
+            status=VketPresentation.Status.CONFIRMED,
+            theme='調整中',
+        )
+        with mock.patch('vket.activity._send_activity'), self.assertLogs('vket.services', level='WARNING') as logs2:
+            res2 = self.client.post(
+                reverse('vket:apply', kwargs={'pk': self.collaboration.pk}),
+                {
+                    'requested_date': self.future_date.isoformat(),
+                    'requested_start_time': '21:00',
+                    'requested_duration': '90',
+                    'lt_slot_minutes': '30',
+                    'organizer_note': '',
+                    'lt-TOTAL_FORMS': '1',
+                    'lt-INITIAL_FORMS': '1',
+                    'lt-MIN_NUM_FORMS': '0',
+                    'lt-MAX_NUM_FORMS': '20',
+                    'lt-0-presentation_id': str(self.presentation.pk),
+                    'lt-0-speaker': '別集会への改ざん者',
+                    'lt-0-theme': '別集会への改ざんタイトル',
+                    'lt-0-lt_start_time': '22:00',
+                },
+            )
+        self.assertEqual(res2.status_code, 302)
+        self.assertTrue(any('vket_linked_detail_text_sync_skipped' in line for line in logs2.output))
+        self.detail.refresh_from_db()
+        self.assertEqual(self.detail.event_id, foreign_event.pk)
+        self.assertEqual(self.detail.theme, '調整中')
