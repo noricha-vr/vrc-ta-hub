@@ -1509,23 +1509,28 @@ class LTApplicationAdditionalInfoTest(TestCase):
         self.assertIn('name="additional_info"', response.content.decode())
 
     @patch('event.notifications.send_mail')
-    def test_submit_with_template_same_as_template_fails(self, mock_send_mail):
-        """テンプレートと同一内容で送信するとエラーになる"""
+    def test_submit_with_template_same_as_template_succeeds(self, mock_send_mail):
+        """テンプレートと同一内容のままでも送信が成功する"""
         mock_send_mail.return_value = 1
         self.client.force_login(self.user)
 
+        template = self.community_with_template.lt_application_template
         url = reverse('event:lt_application_create', kwargs={'community_pk': self.community_with_template.pk})
         response = self.client.post(url, {
             'event': self.event_with_template.pk,
-            'theme': 'Test Theme',
+            'theme': 'Template Unchanged Theme',
             'speaker': 'TestSpeaker',
             'article_consent': 'ok',
-            'additional_info': '【発表概要】\n\n【対象者】\n',  # テンプレートと同一
+            'additional_info': template,
         })
 
-        # フォームエラーで再表示
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'テンプレートの各項目を入力してください')
+        self.assertEqual(response.status_code, 302)
+        event_detail = EventDetail.objects.filter(
+            event=self.event_with_template,
+            theme='Template Unchanged Theme',
+        ).first()
+        self.assertIsNotNone(event_detail)
+        self.assertEqual(event_detail.additional_info, template.strip())
 
     @patch('event.notifications.send_mail')
     def test_submit_with_valid_additional_info_succeeds(self, mock_send_mail):

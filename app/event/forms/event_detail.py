@@ -28,7 +28,6 @@ from .mixins import (
     recording_policy_widget,
     configure_article_generation_field,
     article_consent_widget,
-    validate_additional_info,
 )
 
 
@@ -322,8 +321,7 @@ class EventDetailForm(EventDetailMediaFormMixin, RecordingPolicyFormMixin, forms
     def clean_additional_info(self):
         if self.cleaned_data.get('detail_type') != 'LT':
             return ''
-        community = self.instance.event.community if self.instance.event_id else None
-        return validate_additional_info(self.cleaned_data.get('additional_info', ''), community)
+        return self.cleaned_data.get('additional_info', '')
 
     def save(self, commit=True):
         if (

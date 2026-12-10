@@ -32,7 +32,6 @@ from .mixins import (
     recording_policy_widget,
     configure_article_generation_field,
     configure_additional_info_field,
-    validate_additional_info,
 )
 
 
@@ -229,9 +228,6 @@ class LTApplicationForm(RecordingPolicyFormMixin, forms.Form):
 
     def clean_x_account(self):
         return normalize_x_account(self.cleaned_data.get('x_account', ''))
-
-    def clean_additional_info(self):
-        return validate_additional_info(self.cleaned_data.get('additional_info', ''), self.community)
 
 
 class EventScheduleChoiceField(forms.ModelChoiceField):

@@ -125,7 +125,14 @@ class EventFormScenarioTargetsTest(TestCase):
                '#application-form .admin-card:has(#id_additional_info)')
         self.assertEqual([h.get_text(strip=True) for h in soup.select('#application-form h2')],
                          ['集会と開催回', '発表内容', 'ボット撮影・記事化', '追加情報'])
-        action_bar(soup, 'application-form', '申請する')
+        unique(soup, '#application-form .admin-action-bar', '#application-form',
+               '[data-admin-form-status="application-form"]',
+               '#application-form .admin-action-bar button[form="application-form"]')
+        self.assertIsNone(soup.select_one('[data-admin-action-bar], .stickybar'))
+        self.assertEqual(
+            soup.select_one('#application-form .admin-action-bar button[form="application-form"]').get_text(strip=True),
+            '申請する',
+        )
         soup = page('/event/apply/1/complete/')
         unique(soup, 'main h1', 'main .alert-success', 'a[href="/account/lt-applications/"]')
         self.assertIn('発表申請完了: さくら技術交流会', soup.h1.get_text())
