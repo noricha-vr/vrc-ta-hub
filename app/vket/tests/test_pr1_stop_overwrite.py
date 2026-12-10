@@ -536,3 +536,52 @@ class VketPr1StopOverwriteTests(TestCase):
         self.assertEqual(self.detail.theme, '公開側で更新済みの正式タイトル')
         self.assertEqual(self.detail.speaker, '新発表者(更新)')
         self.assertEqual(self.detail.duration, 45)
+
+    def test_lock_application_event_excludes_moved_source_participation_from_import_candidates(self):
+        """別参加の開催回へ発表を移動しても、移動元の参加が取り込み候補へ混ざらない。"""
+        from vket.application_link import link_approved_application, lock_application_event
+
+        other_collab = VketCollaboration.objects.create(
+            slug='vket-2026-winter-other',
+            name='Vket Other',
+            phase=VketCollaboration.Phase.ANNOUNCEMENT,
+            period_start=self.today - timedelta(days=5),
+            period_end=self.today + timedelta(days=10),
+            registration_deadline=self.today - timedelta(days=3),
+            lt_deadline=self.today + timedelta(days=5),
+        )
+        other_event = make_event(
+            community=self.community,
+            event_date=self.future_date + timedelta(days=2),
+            start_time=time(21, 0),
+            duration=90,
+        )
+        other_part = VketParticipation.objects.create(
+            collaboration=other_collab,
+            community=self.community,
+            lifecycle=VketParticipation.Lifecycle.ACTIVE,
+            progress=VketParticipation.Progress.REHEARSAL,
+            requested_date=other_event.date,
+            requested_start_time=time(21, 0),
+            requested_duration=90,
+            confirmed_date=other_event.date,
+            confirmed_start_time=time(21, 0),
+            confirmed_duration=90,
+            applied_by=self.owner,
+            applied_at=timezone.now() - timedelta(days=5),
+            schedule_confirmed_at=timezone.now() - timedelta(days=4),
+            published_event=other_event,
+        )
+        self.detail.event = other_event
+        self.detail.save(update_fields=['event', 'updated_at'])
+
+        candidates = lock_application_event(other_event)
+        self.assertEqual([p.pk for p in candidates], [other_part.pk])
+
+        new_detail = make_event_detail(
+            other_event, detail_type='LT', status='approved',
+            start_time=time(21, 30), duration=30, speaker='新規登壇者', theme='別回への新規発表',
+        )
+        imported = link_approved_application(new_detail, notify=False)
+        self.assertIsNotNone(imported)
+        self.assertEqual(imported.participation_id, other_part.pk)

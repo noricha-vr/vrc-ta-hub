@@ -73,8 +73,9 @@ def lock_application_event(event):
     participations = list(VketParticipation.objects.select_for_update().filter(
         pk__in=[pk for pk, _ in ids],
     ).select_related('collaboration').order_by('pk'))
-    Event.objects.select_for_update().get(pk=event.pk)
-    return participations
+    locked_event = Event.objects.select_for_update().get(pk=event.pk)
+    candidate_pks = set(application_participations(locked_event).values_list('pk', flat=True))
+    return [p for p in participations if p.pk in candidate_pks]
 
 
 def extend_event(event, participation=None):
