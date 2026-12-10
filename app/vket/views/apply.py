@@ -12,6 +12,7 @@ from django.utils import timezone
 from django.views import View
 
 from community.models import Community
+from ta_hub.index_cache import clear_index_view_cache
 
 from ..forms import VketApplyForm, VketApplyPermissions, VketPresentationFormSet
 from ..og import page_metadata
@@ -30,7 +31,7 @@ from ..schedule import (
     get_schedule_buffer_minutes,
 )
 from ..activity import activity_snapshot, notify_activity
-from ..application_link import vket_input_warnings, active_presentations, is_normal_presentation
+from ..application_link import vket_input_warnings, active_presentations, is_normal_presentation, inactive_detail
 from ..services import delete_requested_presentation
 from .overlap import warn_overlap
 from .helpers import (
@@ -323,6 +324,7 @@ class ApplyView(PublicParticipationShellMixin, LoginRequiredMixin, View):
             participation.requested_start_time = cleaned['requested_start_time']
             participation.requested_duration = cleaned['requested_duration']
 
+        old_slot_minutes = participation.lt_slot_minutes
         # 備考情報の保存
         if permissions.can_edit_lt:
             participation.organizer_note = cleaned.get('organizer_note', '')
@@ -345,6 +347,7 @@ class ApplyView(PublicParticipationShellMixin, LoginRequiredMixin, View):
             stale = self._save_presentations(
                 participation,
                 formset_data,
+                slot_changed=old_slot_minutes != participation.lt_slot_minutes,
             )
             if stale:
                 messages.warning(request, '別の画面で変更された発表があります。もう一度確認してください。')
@@ -357,6 +360,7 @@ class ApplyView(PublicParticipationShellMixin, LoginRequiredMixin, View):
         self,
         participation: VketParticipation,
         formset_data: list[dict],
+        *, slot_changed=False,
     ) -> bool:
         """希望の発表情報を保存する。表示後に消えた発表の行は触らず True を返す。"""
         existing = list(active_presentations(participation.presentations.select_related('published_event_detail')).order_by('order', 'id'))
@@ -380,10 +384,21 @@ class ApplyView(PublicParticipationShellMixin, LoginRequiredMixin, View):
                     delete_requested_presentation(presentation)
                 continue
             if presentation:
+                if (presentation.published_event_detail_id and not inactive_detail(presentation)
+                        and (presentation.theme != theme or presentation.speaker != speaker)):
+                    detail = presentation.published_event_detail
+                    detail.theme, detail.speaker = theme, speaker
+                    detail._vket_publication_sync = True
+                    try:
+                        detail.save(update_fields=['theme', 'speaker', 'updated_at'])
+                    finally:
+                        detail._vket_publication_sync = False
+                    transaction.on_commit(clear_index_view_cache)
                 presentation.speaker = speaker
                 presentation.theme = theme
                 presentation.requested_start_time = row.get('lt_start_time')
-                presentation.duration = participation.lt_slot_minutes
+                if slot_changed or not presentation.published_event_detail_id:
+                    presentation.duration = participation.lt_slot_minutes
                 presentation.save(update_fields=[
                     'speaker', 'theme', 'requested_start_time', 'duration', 'updated_at',
                 ])

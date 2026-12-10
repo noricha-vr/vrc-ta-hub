@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 
 from django.db import transaction
 from django.db.models import Max, Q
+from django.utils import timezone
 
 from event.models import Event, EventDetail
 from ta_hub.index_cache import clear_index_view_cache
@@ -59,7 +60,14 @@ def application_participations(event):
 
 def lock_application_event(event):
     """承認の詳細ロックより先に、同期と同じ順序でコラボ・参加をロックする。"""
-    ids = list(application_participations(event).values_list('pk', 'collaboration_id'))
+    ids = set(application_participations(event).values_list('pk', 'collaboration_id'))
+    ids.update(VketParticipation.objects.filter(
+        presentations__published_event_detail__event_id=event.pk,
+    ).values_list('pk', 'collaboration_id'))
+    ids.update((p.pk, p.collaboration_id) for p in VketParticipation.objects.filter(
+        community_id=event.community_id
+    ).select_related('collaboration') if event.pk in application_event_ids(p.collaboration)
+        or EventDetail.all_objects.filter(event_id=event.pk, pk__in=application_links(p.collaboration).values()).exists())
     for collaboration_id in sorted({cid for _, cid in ids}):
         VketCollaboration.objects.select_for_update().get(pk=collaboration_id)
     participations = list(VketParticipation.objects.select_for_update().filter(
@@ -213,8 +221,13 @@ def active_presentations(queryset):
 def normal_participations(detail):
     if not detail.pk:
         return []
-    return [p for p in VketParticipation.objects.filter(community_id=detail.event.community_id)
-            .select_related('collaboration') if detail.pk in application_links(p.collaboration).values()
+    linked_ids = set(
+        VketPresentation.objects.filter(published_event_detail_id=detail.pk).values_list('participation_id', flat=True)
+    )
+    return [p for p in VketParticipation.objects.filter(
+        Q(community_id=detail.event.community_id) | Q(pk__in=linked_ids)
+    ).select_related('collaboration') if p.pk in linked_ids
+            or detail.pk in application_links(p.collaboration).values()
             or detail.event_id in application_event_ids(p.collaboration)]
 
 
@@ -229,28 +242,32 @@ def lock_linked_detail(detail):
 
 
 @transaction.atomic
-def mirror_linked_detail(detail, update_fields=None):
+def mirror_linked_detail(detail, update_fields=None, *, previous=None):
     """本人編集をVketの希望・確定値へ反映。公開同期からの保存は呼出元で除外する。"""
     relevant = {'theme', 'speaker', 'duration', 'start_time', 'event'}
     if update_fields is not None and not relevant.intersection(update_fields):
         return
+    if not previous:
+        return
     presentations = list(VketPresentation.objects.filter(published_event_detail=detail)
                          .select_related('participation__collaboration'))
     for presentation in presentations:
-        if not is_normal_presentation(presentation):
-            continue
         if inactive_detail(presentation):
             continue
         fields = set(update_fields) if update_fields is not None else {
             'theme', 'speaker', 'duration', 'start_time', 'event',
         }
-        changes = {name: getattr(detail, name) for name in ('theme', 'speaker', 'duration') if name in fields}
-        if 'start_time' in fields:
+        changes = {name: getattr(detail, name) for name in ('theme', 'speaker', 'duration')
+                   if name in fields and previous.get(name) != getattr(detail, name)}
+        if 'start_time' in fields and previous.get('start_time') != detail.start_time:
             changes.update(requested_start_time=detail.start_time, confirmed_start_time=detail.start_time)
-        if 'event' in fields and detail.event_id != presentation.participation.published_event_id:
+        if ('event' in fields and previous.get('event_id') != detail.event_id
+                and presentation.participation.published_event_id is not None
+                and detail.event_id != presentation.participation.published_event_id):
             # 移動は自動で別参加へ採用しない。元参加の再同期から保護する。
             changes['status'] = VketPresentation.Status.SUBMITTED
         if changes:
+            changes['updated_at'] = timezone.now()
             VketPresentation.objects.filter(pk=presentation.pk).update(**changes)
     if detail.status == 'approved' and detail.deleted_at is None:
         for participation in normal_participations(detail):

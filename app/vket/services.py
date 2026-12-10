@@ -127,12 +127,20 @@ def apply_pending_presentation_deletions(participation: VketParticipation) -> bo
     return changed
 
 
+def _preserve_text_presentation_ids(participation):
+    return {p.pk for p in participation.presentations.select_related('published_event_detail')
+            if p.published_event_detail_id and not inactive_detail(p)
+            and p.published_event_detail.updated_at > p.updated_at
+            and (p.theme, p.speaker) != (p.published_event_detail.theme, p.published_event_detail.speaker)}
+
+
 @transaction.atomic
 def confirm_participation_schedule(
     participation: VketParticipation, *, presentation_times=None, use_requested=False,
 ) -> bool:
     """運営・自動確定共通の日程確定、発表確定、公開同期。変更があれば True。"""
     participation.collaboration = VketCollaboration.objects.select_for_update().get(pk=participation.collaboration_id)
+    preserve_ids = _preserve_text_presentation_ids(participation)
     if use_requested:
         participation.confirmed_date = participation.requested_date
         participation.confirmed_start_time = participation.requested_start_time
@@ -155,9 +163,18 @@ def confirm_participation_schedule(
         'requested_date', 'requested_start_time', 'requested_duration',
         'admin_note', 'schedule_adjusted_by_admin', 'progress', 'schedule_confirmed_at', 'updated_at',
     ])
-    for presentation in participation.presentations.all():
+    for presentation in participation.presentations.select_related('published_event_detail'):
         if inactive_detail(presentation):
             continue
+        if (
+            presentation.status == VketPresentation.Status.SUBMITTED
+            and presentation.published_event_detail_id
+            and participation.published_event_id
+            and presentation.published_event_detail.event_id != participation.published_event_id
+        ):
+            # 別イベントへ移動された発表を自動確定で元の回へ戻さない。
+            continue
+        before = (presentation.confirmed_start_time, presentation.status, presentation.requested_start_time)
         # 運営の入力は、従来どおり確定済みのこの参加の発表だけに適用する。
         new_time = (presentation_times or {}).get(presentation.pk)
         if use_requested:
@@ -171,9 +188,10 @@ def confirm_participation_schedule(
             # 発表時刻も同じく、運営の調整を今の希望として写す
             presentation.requested_start_time = presentation.confirmed_start_time
             update_fields.append('requested_start_time')
-        presentation.save(update_fields=update_fields)
+        if before != (presentation.confirmed_start_time, presentation.status, presentation.requested_start_time):
+            presentation.save(update_fields=update_fields)
     participation._prefetched_objects_cache = {}
-    changed = sync_participation_publication(participation).changed_index_data
+    changed = sync_participation_publication(participation, preserve_text_presentation_ids=preserve_ids).changed_index_data
     if changed:
         transaction.on_commit(clear_index_view_cache)
     return changed
@@ -369,7 +387,7 @@ def _resolve_publication_event(participation: VketParticipation) -> tuple[Event,
 
 @transaction.atomic
 def sync_participation_publication(
-    participation: VketParticipation,
+    participation: VketParticipation, *, preserve_text_presentation_ids=None,
 ) -> VketPublicationSyncResult:
     """確定済みVket参加を公開用Event/EventDetailへ同期する。"""
     if (
@@ -383,6 +401,8 @@ def sync_participation_publication(
     VketParticipation.objects.select_for_update().get(pk=participation.pk)
     participation.refresh_from_db()
     participation.collaboration = collaboration
+    preserve_ids = (_preserve_text_presentation_ids(participation) if preserve_text_presentation_ids is None
+                    else preserve_text_presentation_ids)
     deleted_details = _clear_pending_presentation_deletions(participation)
     event, changed_index_data = _resolve_publication_event(participation)
     Event.objects.select_for_update().get(pk=event.pk)
@@ -413,6 +433,14 @@ def sync_participation_publication(
             "status": "approved",
             "deleted_at": None,
         }
+
+        if presentation.pk in preserve_ids:
+            detail_defaults.pop('theme')
+            detail_defaults.pop('speaker')
+            logger.warning('vket_publication_text_overwrite_preserved', extra={
+                'collaboration_id': collaboration.pk, 'participation_id': participation.pk,
+                'presentation_id': presentation.pk, 'event_detail_id': presentation.published_event_detail_id,
+            })
 
         # 同じ回が複数コラボに一致する時は、取り込みと同じく既存の詳細を自動で採用しない。
         if not presentation.published_event_detail_id and list(
@@ -449,6 +477,13 @@ def sync_participation_publication(
                     setattr(detail, field_name, value)
                     dirty_fields.append(field_name)
             if dirty_fields:
+                text_fields = [f for f in dirty_fields if f in ('theme', 'speaker')]
+                if text_fields:
+                    logger.info('vket_publication_text_overwritten', extra={
+                        'collaboration_id': collaboration.pk, 'participation_id': participation.pk,
+                        'presentation_id': presentation.pk, 'event_detail_id': detail.pk,
+                        'changed_fields': text_fields,
+                    })
                 detail._vket_publication_sync = True
                 detail.save(update_fields=[*dirty_fields, "updated_at"])
                 detail._vket_publication_sync = False

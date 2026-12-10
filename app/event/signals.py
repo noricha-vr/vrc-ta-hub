@@ -207,12 +207,27 @@ def _clear_related_cache_if_changed(instance: EventDetail, old: dict, created: b
     transaction.on_commit(lambda: cache.delete_many(keys))
 
 
+_VKET_MIRROR_FIELDS = frozenset({'theme', 'speaker', 'duration', 'start_time', 'event'})
+
+
+@receiver(pre_save, sender=EventDetail)
+def remember_vket_mirror_previous(sender, instance, raw=False, update_fields=None, **kwargs):
+    instance._vket_mirror_previous = None
+    if raw or getattr(instance, '_vket_publication_sync', False):
+        return
+    if update_fields is not None and not _VKET_MIRROR_FIELDS.intersection(update_fields):
+        return
+    instance._vket_mirror_previous = instance.previous_values()
+
+
 @receiver(post_save, sender=EventDetail)
 def mirror_normal_application_to_vket(sender, instance, update_fields=None, **kwargs):
+    previous = getattr(instance, '_vket_mirror_previous', None)
+    instance._vket_mirror_previous = None
     if kwargs.get('raw') or getattr(instance, '_vket_publication_sync', False):
         return
     from vket.application_link import mirror_linked_detail
-    mirror_linked_detail(instance, update_fields)
+    mirror_linked_detail(instance, update_fields, previous=previous)
 
 
 @receiver(post_save, sender=EventDetail)
