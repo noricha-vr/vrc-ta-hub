@@ -694,7 +694,7 @@ class EventDetailCreateDefaultsTest(TestCase):
         self.user.refresh_from_db()
         self.assertEqual(self.user.x_account, 'old_handle')
 
-    def test_unchanged_additional_info_template_is_rejected_by_both_forms(self):
+    def test_unchanged_additional_info_template_is_accepted_by_both_forms(self):
         from event.forms import LTApplicationForm
 
         form = self._form(self._data(additional_info=f'  {self.community.lt_application_template}  '))
@@ -704,8 +704,8 @@ class EventDetailCreateDefaultsTest(TestCase):
         )
         for candidate in (form, application):
             with self.subTest(form=type(candidate).__name__):
-                self.assertFalse(candidate.is_valid())
-                self.assertEqual(candidate.errors['additional_info'], ['テンプレートの各項目を入力してください'])
+                self.assertTrue(candidate.is_valid(), candidate.errors)
+                self.assertEqual(candidate.cleaned_data['additional_info'], self.community.lt_application_template)
 
     def test_edit_excludes_new_fields_and_preserves_existing_values(self):
         detail = self._detail(detail_type='LT', article_consent='ng', additional_info='登録済みの情報')

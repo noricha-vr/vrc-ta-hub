@@ -65,14 +65,6 @@ def configure_additional_info_field(field, community) -> None:
     )
 
 
-def validate_additional_info(value, community):
-    """未記入のままのテンプレートを受け付けない。"""
-    template = community.lt_application_template if community else ''
-    if template and value.strip() == template.strip():
-        raise forms.ValidationError('テンプレートの各項目を入力してください')
-    return value
-
-
 def recording_policy_widget() -> forms.RadioSelect:
     """撮影の選択肢に使うラジオボタン。"""
     return forms.RadioSelect(attrs={'class': 'form-check-input'})

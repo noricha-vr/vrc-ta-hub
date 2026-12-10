@@ -71,13 +71,9 @@
 </section>
 {% include 'event/includes/presentation_recording_card.html' with form=form only %}
 {% include 'event/includes/presentation_additional_info_card.html' with form=form only %}
-</form>
-{% endif %}
-{% endblock %}
-{% block admin_action_bar %}
-{% if form.fields.event.queryset.exists %}
 {% url 'community:detail' community.pk as cancel_url %}
-{% include 'ta_hub/admin/includes/action_bar.html' with actions=save_actions cancel_url=cancel_url only %}
+{% include 'ta_hub/admin/includes/action_bar.html' with actions=save_actions cancel_url=cancel_url inline=True only %}
+</form>
 {% endif %}
 {% endblock %}
 {% block extra_js %}

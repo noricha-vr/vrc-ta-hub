@@ -97,7 +97,6 @@ class AdminEventFormsTests(TestCase):
             ('event:calendar_create', {}, 'calendar-form', '登録'),
             ('event:date_update', {'pk': self.event.pk}, 'schedule-form', '変更する'),
             ('event:update', {'pk': self.event.pk}, 'schedule-form', '保存'),
-            ('event:lt_application_create', {'community_pk': self.community.pk}, 'application-form', '申請する'),
             ('community:calendar_update', {}, 'calendar-entry-form', '更新'),
         ]
         for route, kwargs, form_id, label in cases:
@@ -176,6 +175,25 @@ class AdminEventFormsTests(TestCase):
         self.assertContains(response, '申請可能な日程がありません')
         self.assertNotContains(response, 'id="application-form"')
         self.assertNotContains(response, 'data-admin-action-bar')
+        self.assertNotContains(response, 'admin-action-bar')
+
+    def test_application_form_places_action_bar_inline_at_form_bottom(self):
+        self.login('applicant')
+        response = self.client.get(reverse('event:lt_application_create', args=[self.community.pk]))
+        soup = BeautifulSoup(response.content, 'html.parser')
+        self.assertIsNotNone(soup.select_one('form#application-form[data-admin-dirty]'))
+        self.assertIsNone(soup.select_one('[data-admin-action-bar]'))
+        self.assertIsNone(soup.select_one('.stickybar'))
+        bar = soup.select_one('#application-form > .admin-action-bar:last-child')
+        self.assertIsNotNone(bar)
+        cancel = bar.select_one('a[href]')
+        self.assertIsNotNone(cancel)
+        self.assertEqual(cancel['href'], reverse('community:detail', args=[self.community.pk]))
+        self.assertEqual(cancel.get_text(strip=True), 'キャンセル')
+        button = bar.select_one('button[type="submit"]')
+        self.assertIsNotNone(button)
+        self.assertEqual(button['form'], 'application-form')
+        self.assertEqual(button.get_text(strip=True), '申請する')
 
     def test_invalid_application_keeps_errors_and_consent_choices(self):
         self.login('applicant')
