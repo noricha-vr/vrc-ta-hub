@@ -6,6 +6,7 @@
 # 同じロックを持ち、Job の引数が既定でない時（ほかの実行が差し替えている最中）は何も変えずに断る。
 # execute は --args 無しだと Job の今の引数で動くため、差し替えの最中に流すと migration のつもりで
 # 別のコマンドを動かしてしまう。
+# Job 更新の途中で失敗した場合は execute されない。原因を解消してこのスクリプトを再実行する。
 set -euo pipefail
 
 PROJECT_ID="${PROJECT_ID:-vrc-ta-hub}"
