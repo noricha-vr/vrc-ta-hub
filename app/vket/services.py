@@ -101,7 +101,7 @@ def sync_linked_detail_text(
         return False
     Event.objects.select_for_update().get(pk=detail.event_id)
     detail = EventDetail.all_objects.select_for_update().select_related('event').get(pk=detail.pk)
-    if detail.deleted_at is not None or detail.status != 'approved':
+    if detail.deleted_at is not None or detail.status not in ('approved', 'draft'):
         return False
     if not _detail_belongs_to(participation, detail):
         logger.warning('vket_linked_detail_text_sync_skipped', extra={

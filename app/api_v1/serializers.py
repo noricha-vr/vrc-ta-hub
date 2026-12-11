@@ -254,16 +254,24 @@ class EventDetailWriteSerializer(serializers.ModelSerializer):
     transcript = serializers.CharField(write_only=True, required=False, allow_blank=False, max_length=200_000)
 
     def to_internal_value(self, data):
-        if data.get('status') == 'draft':
-            raise serializers.ValidationError({'status': '公開前の状態は API から指定できません。'})
-        if data.get('source') == 'vket':
-            raise serializers.ValidationError({'source': 'この登録経路は API から指定できません。'})
+        if hasattr(data, 'get'):
+            raw_status = data.get('status')
+            if isinstance(raw_status, str) and raw_status.strip() == 'draft':
+                raise serializers.ValidationError({'status': '公開前の状態は API から指定できません。'})
+            raw_source = data.get('source')
+            if isinstance(raw_source, str) and raw_source.strip() == 'vket':
+                raise serializers.ValidationError({'source': 'この登録経路は API から指定できません。'})
         # 状態は作成時だけ受け付ける。更新で承認済みを pending に戻すと、作成済みの告知キューが残ったまま投稿されるため。
         # 以前は status を書き込めず値を問わず黙って無視していたので、既存の利用者を壊さないよう更新では検証前に捨てる
         if self.instance is not None and hasattr(data, 'keys') and 'status' in data:
             data = data.copy()
             data.pop('status')
         return super().to_internal_value(data)
+
+    def validate_source(self, value):
+        if isinstance(value, str) and value.strip() == 'vket':
+            raise serializers.ValidationError('この登録経路は API から指定できません。')
+        return value
 
     def validate(self, attrs):
         attrs = super().validate(attrs)

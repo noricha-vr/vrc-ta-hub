@@ -39,7 +39,7 @@ def is_normal_presentation(presentation):
 
 def inactive_detail(presentation):
     detail = presentation.published_event_detail
-    if detail is not None and (detail.deleted_at is not None or detail.status != 'approved'):
+    if detail is not None and (detail.deleted_at is not None or detail.status not in ('approved', 'draft')):
         return True
 
     return False
@@ -215,7 +215,7 @@ def link_approved_application(detail, *, notify=True, collaboration_id=None):
 def active_presentations(queryset):
     """公開詳細の論理削除・承認取り消しを、申込みと管理の一覧にも反映する。"""
     return queryset.exclude(published_event_detail__deleted_at__isnull=False).exclude(
-        Q(published_event_detail__isnull=False) & ~Q(published_event_detail__status='approved'),
+        Q(published_event_detail__isnull=False) & ~Q(published_event_detail__status__in=('approved', 'draft')),
     )
 
 

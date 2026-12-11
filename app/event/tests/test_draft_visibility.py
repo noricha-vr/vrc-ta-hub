@@ -29,7 +29,7 @@ from tests.factories import (
 from twitter.models import TweetQueue
 from user_account.models import APIKey
 from vket.application_link import application_warnings
-from vket.models import VketCollaboration, VketParticipation
+from vket.models import VketCollaboration, VketParticipation, VketPresentation
 
 
 @override_settings(DISCORD_AUTH_REQUIRED=False)
@@ -100,25 +100,43 @@ class DraftVisibilityTest(TestCase):
         )
         self.assertEqual(review_resp.status_code, 404)
 
+        article_status_resp = review_client.get(
+            reverse('recording-ops-article-status'),
+            {'ids': str(self.draft.pk)},
+        )
+        self.assertEqual(article_status_resp.status_code, 200)
+        self.assertEqual(article_status_resp.json(), {'items': {}})
+
     def test_owner_sees_draft_without_normal_actions_and_with_vket_link(self):
         collab = VketCollaboration.objects.create(
             slug='2026-draft-test',
             name='テストコラボ',
+            phase=VketCollaboration.Phase.LT_COLLECTION,
             period_start=self.event.date - timedelta(days=1),
             period_end=self.event.date + timedelta(days=1),
             registration_deadline=self.event.date - timedelta(days=1),
             lt_deadline=self.event.date,
         )
-        VketParticipation.objects.create(
+        participation = VketParticipation.objects.create(
             collaboration=collab,
             community=self.community,
             applied_by=self.owner,
             published_event=self.event,
         )
+        VketPresentation.objects.create(
+            participation=participation,
+            speaker=self.draft.speaker,
+            theme=self.draft.theme,
+            published_event_detail=self.draft,
+        )
         self.client.force_login(self.owner)
         response = self.client.get(reverse('event:my_list'))
         self.assertContains(response, '公開前')
-        self.assertContains(response, reverse('vket:apply', args=[collab.pk]))
+        vket_apply_url = reverse('vket:apply', args=[collab.pk])
+        self.assertContains(response, vket_apply_url)
+        vket_apply_resp = self.client.get(vket_apply_url)
+        self.assertEqual(vket_apply_resp.status_code, 200)
+        self.assertContains(vket_apply_resp, self.draft.theme)
         self.assertNotContains(response, reverse('event:detail_update', args=[self.draft.pk]))
         self.assertNotContains(response, reverse('event:detail_delete', args=[self.draft.pk]))
         self.assertNotContains(response, reverse('event:generate_blog', args=[self.draft.pk]))
@@ -187,7 +205,12 @@ class DraftVisibilityTest(TestCase):
         self.assertFalse(TweetQueue.objects.filter(event_detail=self.draft).exists())
 
     def test_api_write_values_are_rejected_even_on_update(self):
-        for values in ({'status': 'draft'}, {'source': 'vket'}):
+        for values in (
+            {'status': 'draft'},
+            {'status': ' draft '},
+            {'source': 'vket'},
+            {'source': ' vket\n'},
+        ):
             serializer = EventDetailWriteSerializer(instance=self.draft, data=values, partial=True)
             self.assertFalse(serializer.is_valid())
             self.assertIn(next(iter(values)), serializer.errors)
