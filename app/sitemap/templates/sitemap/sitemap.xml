@@ -42,6 +42,9 @@
         <loc>{{ base_url }}guide/</loc>
         {% if guide_top_lastmod %}<lastmod>{{ guide_top_lastmod }}</lastmod>{% endif %}
     </url>
+    <url>
+        <loc>{{ base_url }}api/guide/</loc>
+    </url>
     {% for page in guide_pages %}
         <url>
             <loc>{{ base_url }}guide/{{ page.path }}/</loc>

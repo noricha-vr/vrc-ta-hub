@@ -16,6 +16,7 @@
 <button type="button" id="reveal-new-key" class="btn btn-sm btn-outline-secondary" aria-controls="new-key-value" aria-expanded="false">表示</button>
 <button type="button" id="copy-new-key" class="btn btn-sm btn-outline-secondary">コピー</button>
 </div>
+<p class="mt-2 mb-0">保管できたら <a href="{% url 'api-guide' %}">APIドキュメント</a> または <a href="{% url 'swagger-ui' %}">Swagger UI</a> で使い方を確認できます。</p>
 <p id="key-copy-status" class="admin-muted mt-2 mb-0" role="status"></p>
 </div>
 {{ new_api_key|json_script:'new-api-key-data' }}
@@ -25,7 +26,11 @@
 {% block admin_content %}
 <section class="admin-card" aria-labelledby="keys-heading">
 {% include 'ta_hub/admin/includes/section_heading.html' with title='APIキー一覧' heading_id='keys-heading' %}
-<p><a href="/api/docs/" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-secondary">API仕様書（Swagger）</a></p>
+<p>公開情報の取得には API キー不要です。API キーは管理中の集会の発表登録・編集に使用します。</p>
+<div class="d-flex flex-wrap gap-2 mb-3">
+<a href="{% url 'api-guide' %}" class="btn btn-sm btn-outline-secondary">APIドキュメント</a>
+<a href="{% url 'swagger-ui' %}" class="btn btn-sm btn-outline-secondary">Swagger UI</a>
+</div>
 {% for key in api_keys %}
 <article class="presentation-row" aria-labelledby="key-heading-{{ key.pk }}">
 <div class="presentation-heading api-key-summary">
@@ -64,41 +69,13 @@
                                 <div id="collapseApiDoc" class="accordion-collapse collapse" 
                                      aria-labelledby="headingApiDoc" data-bs-parent="#apiDocAccordion">
                                     <div class="accordion-body">
-                                        <h6>認証方法</h6>
-                                        <p>以下のいずれかの方法でAPIキーを送信してください：</p>
-                                        <pre class="bg-light p-2"><code># Authorizationヘッダー
-curl -H "Authorization: Bearer YOUR_API_KEY" https://vrc-ta-hub.com/api/v1/event-details/
-
-# X-API-Keyヘッダー
-curl -H "X-API-Key: YOUR_API_KEY" https://vrc-ta-hub.com/api/v1/event-details/</code></pre>
-                                        
-                                        <h6 class="mt-3">エンドポイント</h6>
-                                        <ul>
-                                            <li><code>GET /api/v1/event-details/</code> - イベント詳細一覧</li>
-                                            <li><code>POST /api/v1/event-details/</code> - イベント詳細作成</li>
-                                            <li><code>GET /api/v1/event-details/{id}/</code> - イベント詳細取得</li>
-                                            <li><code>PUT /api/v1/event-details/{id}/</code> - イベント詳細更新</li>
-                                            <li><code>DELETE /api/v1/event-details/{id}/</code> - イベント詳細削除</li>
-                                            <li><code>GET /api/v1/event-details/my_events/</code> - 自分のイベント一覧</li>
-                                        </ul>
-                                        
-                                        <h6 class="mt-3">リクエスト例</h6>
-                                        <pre class="bg-light p-2"><code>curl -X POST \
-  -H "Authorization: Bearer YOUR_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "event": 1,
-    "detail_type": "LT",
-    "speaker": "発表者名",
-    "theme": "発表テーマ",
-    "start_time": "20:00:00",
-    "duration": 30,
-    "generate_from_pdf": true
-  }' \
-  https://vrc-ta-hub.com/api/v1/event-details/</code></pre>
-                                        
-                                        <h6 class="mt-3">PDFからの自動生成</h6>
-                                        <p><code>generate_from_pdf</code>パラメーターを<code>true</code>に設定し、<code>slide_file</code>にPDFファイルをアップロードすると、内容が自動生成されます。</p>
+                                        <p>次のどちらかのヘッダーで API キーを送信します。</p>
+                                        <pre class="bg-light p-2"><code>Authorization: Bearer YOUR_API_KEY
+X-API-Key: YOUR_API_KEY</code></pre>
+                                        <p>所属集会の発表一覧でキーの疎通を確認できます。該当する発表がなければ空配列 <code>[]</code> が返ります。</p>
+                                        <pre class="bg-light p-2"><code>curl -H "Authorization: Bearer YOUR_API_KEY" \
+  https://vrc-ta-hub.com/api/v1/event-details/my_events/</code></pre>
+                                        <p class="mb-0"><a href="{% url 'api-guide' %}">詳しい仕様・コード例</a> · <a href="{% url 'redoc' %}">ReDoc</a> · <a href="{% url 'schema' %}?format=json">OpenAPI JSON</a></p>
                                     </div>
                                 </div>
                             </div>

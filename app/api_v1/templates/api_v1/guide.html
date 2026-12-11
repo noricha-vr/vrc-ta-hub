@@ -1,0 +1,211 @@
+{% extends 'ta_hub/base.html' %}
+{% block title %}APIドキュメント - {% site_name_seo %}{% endblock %}
+{% block extra_css %}
+<style>
+.api-guide { max-width: 1080px; margin: 2rem auto; padding: 0 1rem; line-height: 1.8; overflow-wrap: anywhere; }
+.api-guide section { margin-top: 3rem; scroll-margin-top: 5rem; }
+.api-guide h2 { font-size: 1.6rem; margin-bottom: 1rem; }
+.api-guide h3 { font-size: 1.2rem; margin-top: 1.5rem; }
+.api-guide .api-links { display: flex; flex-wrap: wrap; gap: .75rem; }
+.api-guide .api-code { min-width: 0; border: 1px solid #dee2e6; border-radius: .5rem; margin: 1rem 0; background: #f8f9fa; }
+.api-guide .api-code-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .5rem .75rem; border-bottom: 1px solid #dee2e6; }
+.api-guide pre { padding: 1rem; margin: 0; overflow-x: auto; font-size: .9rem; color: #212529; }
+.api-guide code { overflow-wrap: anywhere; }
+.api-guide pre code { white-space: pre; overflow-wrap: normal; }
+.api-guide th { white-space: nowrap; }
+.api-guide td { min-width: 8rem; }
+.api-guide summary { cursor: pointer; font-weight: 600; }
+.api-guide details { margin: 1rem 0; }
+</style>
+{% endblock %}
+{% block main %}
+<article class="api-guide">
+<header>
+<p class="text-secondary mb-1">技術・学術系イベントHub / 開発者向け</p>
+<h1>APIドキュメント</h1>
+<p>公開情報の取得から、管理中の集会の発表登録・編集まで。まずは公開 API を試し、書き込みが必要になったら API キーを作成してください。</p>
+<nav class="api-links" aria-label="API関連ページ">
+<a class="btn btn-primary" href="{% url 'swagger-ui' %}">Swagger UI</a>
+<a class="btn btn-outline-secondary" href="{% url 'redoc' %}">ReDoc</a>
+<a class="btn btn-outline-secondary" href="{% url 'account:api_key_list' %}">API管理</a>
+<a class="btn btn-outline-secondary" href="{% url 'schema' %}?format=json">OpenAPI JSON</a>
+</nav>
+<p class="small text-secondary mt-2">API管理はログインが必要です。未ログインの場合はログイン画面へ進みます。Swagger UI は操作、ReDoc は仕様の閲覧に使えます。</p>
+</header>
+<nav class="mt-4 p-3 bg-light rounded" aria-label="ページ内目次">
+<strong>このページの目次</strong>
+<ol class="mb-0">
+<li><a href="#capabilities">できることと権限</a></li>
+<li><a href="#quickstart">3ステップで使い始める</a></li>
+<li><a href="#authentication">認証仕様と落とし穴</a></li>
+<li><a href="#reference">エンドポイントとフィールド制約</a></li>
+<li><a href="#errors">レート制限とエラー</a></li>
+<li><a href="#faq">よくある質問</a></li>
+</ol>
+</nav>
+<section id="capabilities">
+<h2>できることと権限</h2>
+<div class="table-responsive"><table class="table"><thead><tr><th>用途</th><th>パス（ベース URL: https://vrc-ta-hub.com）</th><th>認証・権限</th></tr></thead><tbody>
+<tr><td>集会の取得</td><td><code>/api/v1/community/</code>・<code>/api/v1/community/{id}/</code></td><td rowspan="4">認証不要。送信した API キーも無視されます。</td></tr>
+<tr><td>ワールド表示用の集会一覧</td><td><code>/api/v1/community/gathering-list/</code></td></tr>
+<tr><td>今後の開催回の取得</td><td><code>/api/v1/event/</code>・<code>/api/v1/event/{id}/</code></td></tr>
+<tr><td>公開発表の取得</td><td><code>/api/v1/event_detail/</code>・<code>/api/v1/event_detail/{id}/</code></td></tr>
+<tr><td>発表の登録・編集・削除</td><td><code>/api/v1/event-details/</code> 系</td><td>外部ツールは API キー必須。主催者またはスタッフの集会が対象。運営は全件を扱えます。</td></tr>
+</tbody></table></div>
+<p><code>event_detail</code>（アンダースコア）は公開読み取り用で、クエリフィルタを使えます。<code>event-details</code>（ハイフン）は管理 CRUD 用で、クエリフィルタには対応していません。</p>
+<p><code>GET /api/v1/event-details/</code> は <code>event</code> がネストしたオブジェクトで、本文を含みません。本文・状態が必要な同期処理には <code>GET /api/v1/event-details/my_events/</code> を使います。こちらは <code>event</code> が開催回 ID で、<code>h1</code>・<code>contents</code>・<code>status</code> を含みます。</p>
+</section>
+<section id="quickstart"><h2>3ステップで使い始める</h2>
+<h3>1. 公開 API で動作を確認する</h3>
+<p>以下の例は <code>curl</code> と Python の <code>requests</code> を使います。レスポンスはページネーションのない JSON 配列です。該当するデータがなければ <code>[]</code> が返ります。</p>
+<div class="api-code"><div class="api-code-heading"><span>curl：公開 API</span><button class="btn btn-sm btn-outline-secondary" type="button" data-api-copy="api-example-1" aria-label="curl：公開 APIをコピー">コピー</button></div><pre><code id="api-example-1">curl &quot;https://vrc-ta-hub.com/api/v1/event/&quot;</code></pre></div>
+<div class="api-code"><div class="api-code-heading"><span>Python：公開 API</span><button class="btn btn-sm btn-outline-secondary" type="button" data-api-copy="api-example-2" aria-label="Python：公開 APIをコピー">コピー</button></div><pre><code id="api-example-2">import requests
+
+base_url = &quot;https://vrc-ta-hub.com&quot;
+response = requests.get(f&quot;{base_url}/api/v1/event/&quot;, timeout=30)
+response.raise_for_status()
+print(response.json())</code></pre></div>
+<h3>2. API キーの疎通を確認する</h3>
+<p><a href="{% url 'account:api_key_list' %}">API管理</a>でキーを作成し、安全な場所に保管します。以下の <code>YOUR_API_KEY</code> を置き換えてください。Python の例は環境変数 <code>VRC_TA_HUB_API_KEY</code> から読みます。</p><div class="api-code"><div class="api-code-heading"><span>curl：キーの疎通確認</span><button class="btn btn-sm btn-outline-secondary" type="button" data-api-copy="api-example-3" aria-label="curl：キーの疎通確認をコピー">コピー</button></div><pre><code id="api-example-3">curl &quot;https://vrc-ta-hub.com/api/v1/event-details/my_events/&quot; \
+  -H &quot;Authorization: Bearer YOUR_API_KEY&quot;</code></pre></div>
+<div class="api-code"><div class="api-code-heading"><span>Python：キーの疎通確認</span><button class="btn btn-sm btn-outline-secondary" type="button" data-api-copy="api-example-4" aria-label="Python：キーの疎通確認をコピー">コピー</button></div><pre><code id="api-example-4">import os
+import requests
+
+base_url = &quot;https://vrc-ta-hub.com&quot;
+headers = {&quot;Authorization&quot;: f&quot;Bearer {os.environ[&#x27;VRC_TA_HUB_API_KEY&#x27;]}&quot;}
+response = requests.get(f&quot;{base_url}/api/v1/event-details/my_events/&quot;,
+                        headers=headers, timeout=30)
+response.raise_for_status()
+print(response.json())</code></pre></div>
+<h3>3. 開催回を調べ、発表を登録・更新・削除する</h3>
+<p>集会 ID は集会ページの URL <code>/community/&lt;id&gt;/</code> か <code>GET /api/v1/community/</code> で確認できます。公開集会 API は掲載可・タグ非空の集会のみを返します。開催回は <code>GET /api/v1/event/?community=&lt;ID&gt;</code> で探します。今日以降（<code>date &gt;= today</code>）の開催回のみが対象です。</p><div class="api-code"><div class="api-code-heading"><span>curl：集会と開催回を探す</span><button class="btn btn-sm btn-outline-secondary" type="button" data-api-copy="api-example-5" aria-label="curl：集会と開催回を探すをコピー">コピー</button></div><pre><code id="api-example-5">curl &quot;https://vrc-ta-hub.com/api/v1/community/&quot;
+curl &quot;https://vrc-ta-hub.com/api/v1/event/?community=42&quot;</code></pre></div>
+<div class="alert alert-warning"><strong>実データに書き込みます。</strong>例の <code>event: 123</code> は管理中の集会の開催回 ID に置き換えてください。<code>POST</code> で <code>status</code> を省略すると <code>approved</code>（即公開）になります。テスト投稿は <code>"status": "pending"</code>（承認待ち）を明示してください。<code>recording_policy</code> 省略時は <code>forbidden</code>（撮影禁止）です。</div><div class="api-code"><div class="api-code-heading"><span>curl：承認待ちで登録</span><button class="btn btn-sm btn-outline-secondary" type="button" data-api-copy="api-example-6" aria-label="curl：承認待ちで登録をコピー">コピー</button></div><pre><code id="api-example-6">curl -X POST &quot;https://vrc-ta-hub.com/api/v1/event-details/&quot; \
+  -H &quot;Authorization: Bearer YOUR_API_KEY&quot; \
+  -H &quot;Content-Type: application/json&quot; \
+  -d &#x27;{&quot;event&quot;:123,&quot;detail_type&quot;:&quot;LT&quot;,&quot;speaker&quot;:&quot;発表者名&quot;,&quot;theme&quot;:&quot;発表テーマ&quot;,&quot;start_time&quot;:&quot;20:00:00&quot;,&quot;duration&quot;:30,&quot;status&quot;:&quot;pending&quot;,&quot;recording_policy&quot;:&quot;forbidden&quot;}&#x27;</code></pre></div>
+<p>登録時は <code>201</code> が返ります。レスポンスの <code>id</code> を、以下の発表 ID <code>456</code> と置き換えます。更新は <code>200</code>、削除は本文なしの <code>204</code> です。削除は取り消せません。</p><div class="api-code"><div class="api-code-heading"><span>curl：部分更新と削除</span><button class="btn btn-sm btn-outline-secondary" type="button" data-api-copy="api-example-7" aria-label="curl：部分更新と削除をコピー">コピー</button></div><pre><code id="api-example-7">curl -X PATCH &quot;https://vrc-ta-hub.com/api/v1/event-details/456/&quot; \
+  -H &quot;Authorization: Bearer YOUR_API_KEY&quot; \
+  -H &quot;Content-Type: application/json&quot; -d &#x27;{&quot;theme&quot;:&quot;更新後のテーマ&quot;}&#x27;
+
+# 対象の発表 ID を確認してから実行してください
+curl -X DELETE &quot;https://vrc-ta-hub.com/api/v1/event-details/456/&quot; \
+  -H &quot;Authorization: Bearer YOUR_API_KEY&quot;</code></pre></div>
+<div class="api-code"><div class="api-code-heading"><span>Python：登録・部分更新・削除</span><button class="btn btn-sm btn-outline-secondary" type="button" data-api-copy="api-example-8" aria-label="Python：登録・部分更新・削除をコピー">コピー</button></div><pre><code id="api-example-8">import os
+import requests
+
+base_url = &quot;https://vrc-ta-hub.com/api/v1/event-details/&quot;
+headers = {&quot;Authorization&quot;: f&quot;Bearer {os.environ[&#x27;VRC_TA_HUB_API_KEY&#x27;]}&quot;}
+created = requests.post(base_url, headers=headers, timeout=30, json={
+    &quot;event&quot;: 123, &quot;detail_type&quot;: &quot;LT&quot;, &quot;speaker&quot;: &quot;発表者名&quot;, &quot;theme&quot;: &quot;発表テーマ&quot;,
+    &quot;start_time&quot;: &quot;20:00:00&quot;, &quot;duration&quot;: 30,
+    &quot;status&quot;: &quot;pending&quot;, &quot;recording_policy&quot;: &quot;forbidden&quot;,
+})
+created.raise_for_status()
+detail_url = f&quot;{base_url}{created.json()[&#x27;id&#x27;]}/&quot;
+updated = requests.patch(detail_url, headers=headers,
+                         json={&quot;theme&quot;: &quot;更新後のテーマ&quot;}, timeout=30)
+updated.raise_for_status()
+print(updated.json())
+# この例で登録した発表を削除します。対象を確認してから実行してください
+removed = requests.delete(detail_url, headers=headers, timeout=30)
+removed.raise_for_status()  # 204 は本文がないため .json() を呼ばない</code></pre></div>
+</section>
+<section id="authentication"><h2>認証仕様と落とし穴</h2>
+<p>次のヘッダーのどちらか一方を送ります。キーを URL のクエリに入れないでください。</p><div class="api-code"><div class="api-code-heading"><span>認証ヘッダー2形式</span><button class="btn btn-sm btn-outline-secondary" type="button" data-api-copy="api-example-9" aria-label="認証ヘッダー2形式をコピー">コピー</button></div><pre><code id="api-example-9">Authorization: Bearer YOUR_API_KEY
+X-API-Key: YOUR_API_KEY</code></pre></div>
+<p><code>Bearer </code> は大文字始まり＋半角スペース1つが必須です。小文字の <code>bearer xxx</code>、<code>Token xxx</code>、生キーのみは未認証となり <code>403 not_authenticated</code> が返ります。</p>
+<p>API管理画面ではキー名を指定して作成し、不要なキーを無効化できます。通常作成時は<strong>無期限・IP 制限なし・読み書き可能</strong>です。有効期限・IP 制限・読み取り専用スコープは運営の Django admin 側で設定します。期限切れや IP 制限不一致は、キーの誤りと同じ <code>403 invalid_api_key</code> になります。</p>
+<p>管理 API の認証評価順は <code>APIKeyAuthentication → SessionAuthentication</code> です。有効な API キーが優先され、無効なキーはセッションに切り替わらず拒否されます。</p>
+<h3>Swagger UI で試す時</h3>
+<ul>
+<li>Authorize の <code>BearerAuth</code> または <code>ApiKeyHeaderAuth</code> のどちらかに<strong>キーのみ</strong>を入力します。<code>BearerAuth</code> は <code>Authorization: Bearer &lt;KEY&gt;</code> を自動付与します。ページ再読み込み後は再入力してください。</li>
+<li>ログイン中は Authorize 未設定でもセッション認証と自動付与される CSRF トークンで GET や書き込みが実データに対して通ります。これは API キー疎通の証明にならず、誤操作で実データを変更するおそれがあります。API キー単体の確認はログアウト状態や curl で行ってください。</li>
+<li>Discord 未連携でログイン中もドキュメントは読めますが、Try-it-out の API 呼び出しはリダイレクトされます。Discord を連携するか、ログアウト状態・curl で試してください。</li>
+</ul></section>
+<section id="reference"><h2>エンドポイントとフィールド制約</h2>
+<p>全パス・リクエスト・レスポンスの型は <a href="{% url 'swagger-ui' %}">Swagger UI</a> または <a href="{% url 'redoc' %}">ReDoc</a> で確認できます。公開 OpenAPI は外部向けの10パス・14操作のみです。</p>
+<h3>公開 API のクエリパラメータ</h3>
+<p>一覧は<strong>ページネーションなしの JSON 配列</strong>を返します。日付は <code>YYYY-MM-DD</code>、時刻は <code>HH:MM:SS</code> です。</p>
+<div class="table-responsive"><table class="table"><thead><tr><th>一覧パス</th><th>クエリパラメータ</th><th>取得対象</th></tr></thead><tbody>
+<tr><td><code>/api/v1/community/</code></td><td><code>name</code>（部分一致）、<code>weekdays</code>（曜日コード、例: <code>Mon</code>）</td><td>承認済み・活動中・掲載可・タグ非空の集会</td></tr>
+<tr><td><code>/api/v1/community/gathering-list/</code></td><td>なし</td><td>TaAGatheringListSys がワールド内で表示するための日本語キーの一覧。承認済み・活動中・掲載可で技術・学術タグのある集会</td></tr>
+<tr><td><code>/api/v1/event/</code></td><td><code>community</code>（ID）、<code>name</code>（集会名の部分一致）、<code>weekday</code>、<code>start_date</code>（以降）、<code>end_date</code>（以前）</td><td>承認済み・活動中の集会の今日以降の開催回。過去日は指定しても返りません</td></tr>
+<tr><td><code>/api/v1/event_detail/</code></td><td><code>community</code>（ID）、<code>theme</code>・<code>speaker</code>（部分一致）、<code>start_date</code>・<code>end_date</code>、<code>start_time</code></td><td>承認済み・活動中の集会の承認済み発表。過去の発表も含みます</td></tr>
+</tbody></table></div>
+<h3>管理 API</h3>
+<div class="table-responsive"><table class="table"><thead><tr><th>操作</th><th>用途・成功時</th></tr></thead><tbody>
+<tr><td><code>GET /api/v1/event-details/</code></td><td>本文を含まない一覧（200）</td></tr>
+<tr><td><code>GET /api/v1/event-details/my_events/</code></td><td>本文・状態を含む一覧（200）。管理用の一覧はいずれも pending / approved / rejected が対象</td></tr>
+<tr><td><code>POST /api/v1/event-details/</code></td><td>作成（201）</td></tr>
+<tr><td><code>GET /api/v1/event-details/{id}/</code></td><td>本文を含まない1件の取得（200）</td></tr>
+<tr><td><code>PUT /api/v1/event-details/{id}/</code> / <code>PATCH /api/v1/event-details/{id}/</code></td><td>全体更新 / 部分更新（200）</td></tr>
+<tr><td><code>DELETE /api/v1/event-details/{id}/</code></td><td>削除（204、本文なし）</td></tr>
+</tbody></table></div>
+<div class="table-responsive"><table class="table"><thead><tr><th>フィールド・条件</th><th>制約</th></tr></thead><tbody>
+<tr><td><code>event</code></td><td>作成時に必須。管理中の集会の開催回 ID。更新で省略すると現在の開催回を維持します</td></tr>
+<tr><td><code>detail_type</code></td><td><code>LT</code>（発表、既定） / <code>SPECIAL</code>（特別企画） / <code>BLOG</code>（ブログ）。LT は <code>speaker</code> と <code>theme</code> が空白のみでは不可。SPECIAL は <code>theme</code> が <code>h1</code> の前後空白を除いた先頭100文字に揃います。BLOG に speaker / theme の必須制約はありません。SPECIAL / BLOG の h1・contents は省略可能です</td></tr>
+<tr><td>文字数・日時</td><td><code>speaker</code> は200文字、<code>theme</code> は100文字、<code>h1</code>・<code>meta_description</code> は255文字まで。<code>start_time</code> は開始時刻、<code>duration</code> は分単位（既定30）</td></tr>
+<tr><td><code>status</code></td><td>作成時のみ <code>pending</code> を指定可能。省略時は <code>approved</code>（即公開）。更新時は無視されます。<code>draft</code> は作成・更新とも不可</td></tr>
+<tr><td><code>recording_policy</code></td><td>作成時のみ指定可。省略時は <code>forbidden</code>。<code>public</code> は撮影・公開、<code>allowed</code> は旧設定互換。SPECIAL の作成は forbidden のみ。更新時は同値を無視し、異値は400。撮影の同意は画面から変更します</td></tr>
+<tr><td>Vket コラボ</td><td>ロック期間中は開催回の移動・開始時刻・持ち時間の変更に制限があります。削除は <code>403 vket_locked</code>（運営権限を除く）</td></tr>
+<tr><td><code>slide_file</code></td><td>PDF のみ。添付時は <code>multipart/form-data</code>。<code>slide_url</code> には資料の URL を指定できます</td></tr>
+<tr><td><code>generate_from_pdf</code></td><td>現在このパラメータ自体は自動生成を起動しません。記事自動生成は別途、同意・状態・資料登録条件により非同期で予約されます</td></tr>
+<tr><td><code>transcript</code> / <code>source</code> / <code>source_url</code></td><td>通常省略可の連携用フィールド。transcript は空白不可・20万文字までで、YouTube 動画 URL が必要です。登録経路 <code>source: "vket"</code> は指定できません</td></tr>
+</tbody></table></div>
+<h3>PDF を添付する</h3>
+<p>既存の発表に PDF を添付する例です。<code>Content-Type</code> は curl に任せます。添付だけで記事が自動生成されるわけではありません。</p><div class="api-code"><div class="api-code-heading"><span>curl：PDF を添付</span><button class="btn btn-sm btn-outline-secondary" type="button" data-api-copy="api-example-10" aria-label="curl：PDF を添付をコピー">コピー</button></div><pre><code id="api-example-10">curl -X PATCH &quot;https://vrc-ta-hub.com/api/v1/event-details/456/&quot; \
+  -H &quot;Authorization: Bearer YOUR_API_KEY&quot; \
+  -F &quot;slide_file=@slides.pdf;type=application/pdf&quot;</code></pre></div>
+</section>
+<section id="errors"><h2>レート制限とエラー</h2>
+<p>レート制限は <strong>100 リクエスト / 分</strong>です。超過時は <code>429 throttled</code> を返します。<code>Retry-After</code> ヘッダーの秒数だけ待ってから再試行してください。</p>
+<p>共通エラー形式は <code>{"detail": "...", "code": "..."}</code> です。入力不備にはフィールド別のエラーが加わる場合があります。</p>
+<div class="table-responsive"><table class="table"><thead><tr><th>HTTP / code</th><th>操作・原因</th><th>対処</th></tr></thead><tbody>
+<tr><td><code>400 validation_error</code></td><td>作成・更新の入力不備、他集会の開催回を指定した作成・移動</td><td>フィールド別エラーと自分の集会の event ID を確認</td></tr>
+<tr><td><code>403 not_authenticated</code></td><td>管理 API のヘッダー未送信、Bearer 形式ミス（小文字 bearer、Token、生キーのみ）</td><td>大文字始まりの Bearer と半角スペース1つを付与</td></tr>
+<tr><td><code>403 invalid_api_key</code></td><td>キー誤り・無効化済み・期限切れ・IP 制限不一致。401 ではなく403</td><td>保存したキーと設定を確認</td></tr>
+<tr><td><code>403 read_only_api_key</code></td><td>読み取り専用キーでの書き込み</td><td>書き込み可能なキーを使用</td></tr>
+<tr><td><code>403 permission_denied</code></td><td>権限不足、またはセッションの CSRF 検証失敗</td><td>主催者・スタッフ権限と認証方法を確認</td></tr>
+<tr><td><code>403 vket_locked</code></td><td>Vket コラボロック期間中の削除</td><td>主催者画面の案内を確認し、運営に相談</td></tr>
+<tr><td><code>404 not_found</code></td><td>存在しない ID、または他集会の発表 ID に対する取得・更新・削除</td><td>my_events から得た発表 ID を使用</td></tr>
+<tr><td><code>429 throttled</code></td><td>レート制限超過</td><td>Retry-After に従って待機</td></tr>
+<tr><td><code>503 database_unavailable</code></td><td>一覧取得時の一時的な DB 接続障害</td><td>しばらく待って再試行</td></tr>
+</tbody></table></div>
+</section>
+<section id="faq"><h2>よくある質問</h2>
+<details><summary>403 not_authenticated / invalid_api_key が返る</summary><p>not_authenticated はヘッダーの未送信・形式ミスです。invalid_api_key はキー値の誤り・無効化・期限切れ・IP 制限不一致です。公開 API はキーを無視するため、キーの疎通確認には my_events を使用してください。</p></details>
+<details><summary>空配列 [] が返る</summary><p>正常なレスポンスです。公開情報の掲載条件や開催日、フィルタを確認してください。my_events の場合は集会への所属や発表の状態（draft は対象外）を確認します。</p></details>
+<details><summary>他集会の ID は404と400のどちらになるか</summary><p>他集会の発表 ID に対する取得・更新・削除は404です。他集会の開催回 ID を指定した作成・移動は400です。発表 ID と開催回の event ID を取り違えないでください。</p></details>
+<details><summary>event ID はどこで調べるか</summary><p>集会ページの URL から集会 ID を確認し、GET /api/v1/event/?community=&lt;ID&gt; の各要素の id を使います。今日以降の開催回がない場合は、主催者画面で開催回を用意してください。</p></details>
+<details><summary>Discord 未連携ブラウザで Try-it-out が動かない</summary><p>ドキュメントは閲覧できますが、ログイン中の API 呼び出しは Discord 連携ページへ転送されます。Discord を連携するか、ログアウト状態・curl で試してください。</p></details>
+<details><summary>PDF を添付するには</summary><p>slide_file を multipart/form-data で送ります。上の「PDF を添付する」の curl を使い、発表 ID とファイル名を置き換えてください。</p></details>
+</section>
+<p id="api-copy-status" class="small text-secondary" role="status" aria-live="polite"></p>
+<p class="mt-4"><a href="{% url 'account:api_key_list' %}">API管理へ</a> · <a href="/">サイトのトップへ</a></p>
+</article>
+{% endblock %}
+{% block extra_js %}{{ block.super }}
+<script>
+(() => {
+    document.querySelectorAll('[data-api-copy]').forEach(button => {
+        button.addEventListener('click', async () => {
+            const code = document.getElementById(button.dataset.apiCopy);
+            try {
+                await navigator.clipboard.writeText(code.textContent);
+                button.textContent = 'コピーしました';
+                document.getElementById('api-copy-status').textContent = 'コードをコピーしました。';
+            } catch (_) {
+                button.textContent = '手動でコピー';
+                const range = document.createRange();
+                range.selectNodeContents(code);
+                const selection = window.getSelection();
+                selection.removeAllRanges();
+                selection.addRange(range);
+                document.getElementById('api-copy-status').textContent = 'コピーできませんでした。選択したコードを手動でコピーしてください。';
+            }
+        });
+    });
+})();
+</script>
+{% endblock %}

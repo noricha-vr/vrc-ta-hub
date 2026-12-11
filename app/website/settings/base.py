@@ -108,12 +108,30 @@ REST_FRAMEWORK = {
 
 SPECTACULAR_SETTINGS = {
     'TITLE': f'{SITE_NAME} API',
-    'DESCRIPTION': 'VRChat内で開催される技術・学術系イベントの情報を管理するAPI',
+    'DESCRIPTION': (
+        'VRChat の技術・学術系イベントの公開情報取得と、管理中の集会の発表登録・編集用 API です。\n\n'
+        '[開発者ガイド](/api/guide/) · [API管理](/account/api-keys/) · '
+        '[Swagger UI](/api/docs/) · [ReDoc](/api/redoc/) · [サイトへ戻る](/)\n\n'
+        'レート制限: 100 リクエスト / 分。公開読み取り API に認証は不要です。\n\n'
+        'Swagger UI の Authorize には API キーのみ入力します。認証情報は保存しません。'
+        'ログイン中のブラウザでは Authorize 未設定でもセッション認証と自動付与される CSRF トークンで GET や書き込みが実データに対して通ります。'
+        '誤操作に注意し、API キー単体の疎通確認はログアウト状態または curl で行ってください。'
+        'Discord 未連携でログイン中の Try-it-out はリダイレクトされます。'
+        'Discord を連携するか、ログアウト状態または curl で試してください。'
+    ),
+    'PREPROCESSING_HOOKS': [
+        'drf_spectacular.hooks.preprocess_exclude_path_format',
+        'api_v1.schemas.filter_public_api_endpoints',
+    ],
     'VERSION': '1.0.0',
     'SERVE_INCLUDE_SCHEMA': False,
+    # 浮動 @latest は上流の ESM 化等でブラウザ描画が壊れるため安定版を固定する
+    'SWAGGER_UI_DIST': 'https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.18.2',
+    'SWAGGER_UI_FAVICON_HREF': 'https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.18.2/favicon-32x32.png',
+    'REDOC_DIST': 'https://cdn.jsdelivr.net/npm/redoc@2.5.1',
     'SWAGGER_UI_SETTINGS': {
         'deepLinking': True,
-        'persistAuthorization': True,
+        'persistAuthorization': False,
         'displayOperationId': True,
     },
     'COMPONENT_SPLIT_REQUEST': True,
