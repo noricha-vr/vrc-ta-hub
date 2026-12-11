@@ -137,6 +137,11 @@ class DraftVisibilityTest(TestCase):
         vket_apply_resp = self.client.get(vket_apply_url)
         self.assertEqual(vket_apply_resp.status_code, 200)
         self.assertContains(vket_apply_resp, self.draft.theme)
+
+        vket_status_resp = self.client.get(reverse('vket:status', args=[collab.pk]))
+        self.assertEqual(vket_status_resp.status_code, 200)
+        self.assertContains(vket_status_resp, vket_apply_url)
+        self.assertNotContains(vket_status_resp, reverse('event:detail_update', args=[self.draft.pk]))
         self.assertNotContains(response, reverse('event:detail_update', args=[self.draft.pk]))
         self.assertNotContains(response, reverse('event:detail_delete', args=[self.draft.pk]))
         self.assertNotContains(response, reverse('event:generate_blog', args=[self.draft.pk]))
