@@ -143,7 +143,7 @@ X-API-Key: YOUR_API_KEY</code></pre></div>
 <tr><td><code>DELETE /api/v1/event-details/{id}/</code></td><td>削除（204、本文なし）</td></tr>
 </tbody></table></div>
 <div class="table-responsive"><table class="table"><thead><tr><th>フィールド・条件</th><th>制約</th></tr></thead><tbody>
-<tr><td><code>event</code></td><td>作成時に必須。管理中の集会の開催回 ID。更新で省略すると現在の開催回を維持します</td></tr>
+<tr><td><code>event</code></td><td>作成時と <code>PUT</code>（全体更新）で必須。管理中の集会の開催回 ID。<code>PATCH</code>（部分更新）で省略すると現在の開催回を維持します</td></tr>
 <tr><td><code>detail_type</code></td><td><code>LT</code>（発表、既定） / <code>SPECIAL</code>（特別企画） / <code>BLOG</code>（ブログ）。LT は <code>speaker</code> と <code>theme</code> が空白のみでは不可。SPECIAL は <code>theme</code> が <code>h1</code> の前後空白を除いた先頭100文字に揃います。BLOG に speaker / theme の必須制約はありません。SPECIAL / BLOG の h1・contents は省略可能です</td></tr>
 <tr><td>文字数・日時</td><td><code>speaker</code> は200文字、<code>theme</code> は100文字、<code>h1</code>・<code>meta_description</code> は255文字まで。<code>start_time</code> は開始時刻、<code>duration</code> は分単位（既定30）</td></tr>
 <tr><td><code>status</code></td><td>作成時のみ <code>pending</code> を指定可能。省略時は <code>approved</code>（即公開）。更新時は無視されます。<code>draft</code> は作成・更新とも不可</td></tr>
