@@ -169,6 +169,9 @@
                                         <div class="presentation-speaker">発表者: {{ detail.speaker }}{% if detail.applicant and detail.applicant.display_label != detail.speaker %} · 申請者: {{ detail.applicant.display_label }}{% endif %}</div>
                                     </div>
                                     <div class="presentation-actions">
+                                        {% if detail.status == 'draft' %}
+                                            {% if detail.vket_collaboration_id %}<a href="{% url 'vket:apply' detail.vket_collaboration_id %}" class="btn btn-sm btn-outline-secondary">Vket 参加を編集</a>{% endif %}
+                                        {% else %}
                                         {% if detail.status == 'pending' %}
                                         <button type="button" class="btn btn-sm btn-outline-success" data-bs-toggle="modal" data-bs-target="#approveModal{{ detail.pk }}">承認</button>
                                         <button type="button" class="btn btn-sm btn-outline-danger" data-bs-toggle="modal" data-bs-target="#rejectModal{{ detail.pk }}">却下</button>
@@ -201,23 +204,26 @@
                                                 <li><button type="button" class="dropdown-item text-danger" data-confirm-panel="detail-delete-{{ detail.pk }}" aria-controls="detail-delete-{{ detail.pk }}" aria-expanded="false">この発表を削除…</button></li>
                                             </ul>
                                         </div>
+                                        {% endif %}
                                     </div>
                                 </div>
                                 <div class="d-flex flex-wrap gap-1 mt-2">
                                     <span class="generation-status small text-primary" role="status" aria-live="polite" hidden></span>
-                                    {% if detail.status == 'pending' %}{% include 'ta_hub/admin/includes/status_chip.html' with label='承認待ち' tone='warning' only %}{% elif detail.status == 'approved' %}{% include 'ta_hub/admin/includes/status_chip.html' with label='承認済み' tone='success' only %}{% elif detail.status == 'rejected' %}{% include 'ta_hub/admin/includes/status_chip.html' with label='却下' tone='danger' only %}{% endif %}
+                                    {% if detail.status == 'draft' %}{% include 'ta_hub/admin/includes/status_chip.html' with label='公開前' only %}{% elif detail.status == 'pending' %}{% include 'ta_hub/admin/includes/status_chip.html' with label='承認待ち' tone='warning' only %}{% elif detail.status == 'approved' %}{% include 'ta_hub/admin/includes/status_chip.html' with label='承認済み' tone='success' only %}{% elif detail.status == 'rejected' %}{% include 'ta_hub/admin/includes/status_chip.html' with label='却下' tone='danger' only %}{% endif %}
                                     {% if detail.source == 'discord_bot' %}{% include 'ta_hub/admin/includes/status_chip.html' with label='Discord から自動で登録' only %}{% endif %}
                                     {% if detail.youtube_url %}{% include 'ta_hub/admin/includes/status_chip.html' with label='動画' icon='bi bi-play-btn' only %}{% endif %}
                                     {% if detail.slide_url %}{% include 'ta_hub/admin/includes/status_chip.html' with label='スライドURL' icon='bi bi-link-45deg' only %}{% endif %}
                                     {% if detail.article_pdf %}{% include 'ta_hub/admin/includes/status_chip.html' with label='スライド' icon='bi bi-file-text' only %}{% endif %}
                                     {% if detail.contents %}{% include 'ta_hub/admin/includes/status_chip.html' with label='記事あり' icon='bi bi-pencil-square' only %}{% endif %}
                                 </div>
+                                {% if detail.status != 'draft' %}
                                 {% url 'event:detail_delete' detail.pk as delete_url %}
                                 {% with detail_id=detail.pk|stringformat:'s' %}
                                     {% with panel_id='detail-delete-'|add:detail_id message='「'|add:detail.theme|add:'」を削除しますか？ この操作は取り消せません。' %}
                                         {% include 'ta_hub/admin/includes/confirm_panel.html' with panel_id=panel_id message=message label='発表を削除の確認' action_url=delete_url submit_label='この発表を削除する' csrf_token=csrf_token only %}
                                     {% endwith %}
                                 {% endwith %}
+                                {% endif %}
                             </div>
                             {% endfor %}
                             <div class="event-footer">

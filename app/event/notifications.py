@@ -82,6 +82,8 @@ def notify_owners_of_new_application(event_detail: EventDetail, request=None) ->
         event_detail: 申請されたEventDetailインスタンス
         request: HTTPリクエスト（絶対URL生成用）
     """
+    if event_detail.status != 'pending':
+        return
     community = event_detail.event.community
     owners = community.get_owners()
 
@@ -158,6 +160,8 @@ def notify_applicant_of_result(
         schedule_changes: 主催者が承認時に変更した日時の一覧。
             ``[{'label': '開催日', 'before': ..., 'after': ...}, ...]`` 形式。
     """
+    if event_detail.status not in ('approved', 'rejected'):
+        return
     applicant = event_detail.applicant
     if not applicant or not applicant.email:
         logger.warning(
@@ -275,6 +279,8 @@ def notify_applicant_of_article_published(event_detail: EventDetail, recipient) 
         メールを送れた時 True（Discord の再確認・送信の失敗は結果に影響しない）。
         呼び出し側は False なら通知日時を戻して送り直せるようにする。
     """
+    if event_detail.status not in ('pending', 'approved'):
+        return False
     is_published = event_detail.status == 'approved'
     edit_url = build_site_url(
         reverse('account:lt_application_edit', kwargs={'pk': event_detail.pk})
@@ -348,6 +354,8 @@ def send_discord_notification_for_article(
     Returns:
         送れなかった時だけ False（送信先が無い時は送る必要が無いので True）。
     """
+    if event_detail.status not in ('pending', 'approved'):
+        return False
     community = event_detail.event.community
     delivery = select_community_discord_delivery(community)
     if delivery.kind == 'none':
@@ -395,6 +403,8 @@ def notify_video_article_published(event_detail: EventDetail) -> bool:
 
     重複を防ぐ担当の取得は ``announce_video_article_if_ready`` が行う（ここは送るだけ）。
     """
+    if event_detail.status not in ('pending', 'approved'):
+        return False
     community = event_detail.event.community
     delivery = select_community_discord_delivery(community)
     if delivery.kind == 'none':
@@ -686,6 +696,8 @@ def _send_discord_notification_for_result(
 
 def notify_speaker_account_linked(event_detail: EventDetail, user) -> None:
     """発表へのアカウント紐づけを集会のDiscordへ通知する。"""
+    if event_detail.status not in ('pending', 'approved'):
+        return
     community = event_detail.event.community
     delivery = select_community_discord_delivery(community)
     if delivery.kind == 'none':
@@ -717,6 +729,8 @@ def notify_speaker_account_linked(event_detail: EventDetail, user) -> None:
 
 def notify_slide_material_published(event_detail: EventDetail) -> None:
     """資料公開時のDiscord通知を送信する."""
+    if event_detail.status not in ('pending', 'approved'):
+        return
     community = event_detail.event.community
     delivery = select_community_discord_delivery(community)
 

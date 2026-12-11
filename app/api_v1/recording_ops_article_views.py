@@ -108,6 +108,7 @@ class RecordingOpsArticleStatusAPIView(APIView):
         details = EventDetail.objects.filter(
             pk__in=detail_ids,
             deleted_at__isnull=True,
+            status__in=("pending", "approved", "rejected"),
         ).only(
             "id",
             "detail_type",

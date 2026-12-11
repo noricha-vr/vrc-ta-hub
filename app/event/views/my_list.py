@@ -271,9 +271,21 @@ class EventMyList(LoginRequiredMixin, ListView):
                 event_id__in=event_ids
             ).select_related('event', 'applicant').order_by('created_at')
 
+            draft_event_ids = {d.event_id for d in event_details if d.status == 'draft'}
+            draft_event_collabs = {}
+            if draft_event_ids:
+                from vket.models import VketParticipation
+                for pub_event_id, collab_id in VketParticipation.objects.filter(
+                    published_event_id__in=draft_event_ids,
+                ).values_list('published_event_id', 'collaboration_id'):
+                    draft_event_collabs.setdefault(pub_event_id, collab_id)
+
             # イベント詳細をイベントIDごとに整理
             event_detail_dict = {}
             for detail in event_details:
+                detail.vket_collaboration_id = (
+                    draft_event_collabs.get(detail.event_id) if detail.status == 'draft' else None
+                )
                 if detail.event_id not in event_detail_dict:
                     event_detail_dict[detail.event_id] = []
                 event_detail_dict[detail.event_id].append(detail)

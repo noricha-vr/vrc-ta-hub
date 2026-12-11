@@ -55,7 +55,7 @@ def resolve_page_path(page_path: str, campaign: str | None = None) -> dict | Non
         # community は event 経由で解決する（EventDetail に直接 community FK は無い）
         event_detail = (
             EventDetail.objects.select_related('event__community')
-            .filter(pk=pk)
+            .filter(pk=pk, status='approved')
             .first()
         )
         if event_detail is None:

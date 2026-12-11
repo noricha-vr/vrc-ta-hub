@@ -39,7 +39,7 @@ def is_normal_presentation(presentation):
 
 def inactive_detail(presentation):
     detail = presentation.published_event_detail
-    if detail is not None and (detail.deleted_at is not None or detail.status != 'approved'):
+    if detail is not None and (detail.deleted_at is not None or detail.status not in ('approved', 'draft')):
         return True
 
     return False
@@ -215,7 +215,7 @@ def link_approved_application(detail, *, notify=True, collaboration_id=None):
 def active_presentations(queryset):
     """公開詳細の論理削除・承認取り消しを、申込みと管理の一覧にも反映する。"""
     return queryset.exclude(published_event_detail__deleted_at__isnull=False).exclude(
-        Q(published_event_detail__isnull=False) & ~Q(published_event_detail__status='approved'),
+        Q(published_event_detail__isnull=False) & ~Q(published_event_detail__status__in=('approved', 'draft')),
     )
 
 
@@ -288,7 +288,7 @@ def application_warnings(detail):
     """重複候補と時間競合は警告のみ。申請中の他者の内容は開示しない。"""
     warnings = []
     candidates = EventDetail.objects.filter(event=detail.event, detail_type='LT',
-        status__in=['pending', 'approved']).exclude(pk=detail.pk)
+        status__in=['draft', 'pending', 'approved']).exclude(pk=detail.pk)
     key = (_normalized(detail.speaker), _normalized(detail.theme))
     if any((_normalized(speaker), _normalized(theme)) == key
            for speaker, theme in candidates.values_list('speaker', 'theme')):
@@ -305,7 +305,7 @@ def application_warnings(detail):
             warnings.append('他団体のVket発表と時間が重なっています。登録・承認は可能です。')
     start = _detail_start(detail.event, detail.start_time)
     end = start + timedelta(minutes=detail.duration)
-    for other in EventDetail.objects.filter(event=detail.event, detail_type='LT', status__in=['pending', 'approved']).exclude(pk=detail.pk):
+    for other in EventDetail.objects.filter(event=detail.event, detail_type='LT', status__in=['draft', 'pending', 'approved']).exclude(pk=detail.pk):
         other_start = _detail_start(detail.event, other.start_time)
         if start < other_start + timedelta(minutes=other.duration) and other_start < end:
             warnings.append('同じ開催回の発表と時間が重なっています。登録・承認は可能です。')

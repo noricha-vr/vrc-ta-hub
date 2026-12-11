@@ -113,7 +113,7 @@ class EventDetailView(DetailView):
         )
         # X告知ボタンは告知画面（TweetEventWithTemplateView）と同じく、
         # 集会の主催者・スタッフと superuser に出す
-        context['can_tweet_event'] = is_event_detail_admin(self.request.user, event_detail)
+        context['can_tweet_event'] = event_detail.status != 'draft' and is_event_detail_admin(self.request.user, event_detail)
 
         context.update(self._analytics_context(event_detail))
 
@@ -279,6 +279,7 @@ class EventDetailView(DetailView):
             'html_content': convert_markdown(remove_invalid_slide_links(event_detail.contents)) if article_visible else '',
             'can_generate_article': (
                 article_visible
+                and event_detail.status in ('pending', 'approved')
                 and event_detail.detail_type == 'LT'
                 and bool(event_detail.youtube_url or event_detail.article_pdf)
             ),

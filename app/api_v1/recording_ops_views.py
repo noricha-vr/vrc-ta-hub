@@ -138,7 +138,10 @@ class RecordingProxyUploadUrlAPIView(APIView):
         serializer = ProxyUploadUrlRequestSerializer(data=data)
         serializer.is_valid(raise_exception=True)
 
-        detail = get_object_or_404(EventDetail.objects.select_related('event__community'), pk=detail_id)
+        detail = get_object_or_404(
+            EventDetail.objects.filter(status__in=('pending', 'approved', 'rejected')).select_related('event__community'),
+            pk=detail_id,
+        )
         try:
             result = create_presigned_proxy_upload_url(
                 detail,
@@ -238,7 +241,10 @@ class RecordingProxyDownloadUrlAPIView(APIView):
     )
     def get(self, request, detail_id: int) -> Response:
         expires_in = _parse_optional_query_int(request.query_params.get('expires_in'), name='expires_in')
-        detail = get_object_or_404(EventDetail.objects.select_related('event__community'), pk=detail_id)
+        detail = get_object_or_404(
+            EventDetail.objects.filter(status__in=('pending', 'approved', 'rejected')).select_related('event__community'),
+            pk=detail_id,
+        )
         try:
             result = create_presigned_proxy_download_url(detail, expires_in=expires_in)
         except (RecordingOpsError, RecordingStorageError) as exc:

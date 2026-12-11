@@ -26,7 +26,7 @@ def can_edit_article_detail(
     managed_community_ids: set[int] | None = None,
 ) -> bool:
     """記事・発表詳細の編集画面（detail_update）を開けるか判定する。"""
-    if user is None or not getattr(user, "is_authenticated", False):
+    if detail.status == "draft" or user is None or not getattr(user, "is_authenticated", False):
         return False
     if getattr(user, "is_superuser", False):
         return True
@@ -80,7 +80,7 @@ def resolve_article_status(
             detail_url=detail_url,
             edit_url=edit_url,
         )
-    if detail.article_generation_requested_at is not None or detail.slide_generate_waiting:
+    if detail.status in ("pending", "approved") and (detail.article_generation_requested_at is not None or detail.slide_generate_waiting):
         return ArticleStatusSummary(
             code="draft",
             short_label="下書き（生成待ち）",
@@ -107,7 +107,9 @@ def resolve_machine_article_status(detail: EventDetail) -> dict[str, Any]:
     requested_at = detail.article_generation_requested_at
     last_error = (detail.article_generation_last_error or "").strip()
 
-    if art_state == EventDetail.ArticleState.MANUAL:
+    if detail.status == "draft":
+        state = "not_applicable"
+    elif art_state == EventDetail.ArticleState.MANUAL:
         state = "manual"
     elif art_state == EventDetail.ArticleState.AUTO:
         if current_video_id and source_video_id == current_video_id:
@@ -123,7 +125,7 @@ def resolve_machine_article_status(detail: EventDetail) -> dict[str, Any]:
             detail.slide_generate_waiting
             and detail.detail_type == "LT"
             and not detail.is_article_ng
-            and detail.status != "rejected"
+            and detail.status in ("pending", "approved")
             and detail.deleted_at is None
         ):
             state = "queued"

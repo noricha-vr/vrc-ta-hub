@@ -65,7 +65,7 @@ class LTApplicationCreateView(LoginRequiredMixin, FormView):
             'details',
             queryset=EventDetail.objects.filter(
                 detail_type='LT',
-                status__in=['pending', 'approved'],
+                status__in=['draft', 'pending', 'approved'],
             ),
             to_attr='lt_slots',
         )
@@ -154,7 +154,7 @@ class LTApplicationReviewView(LoginRequiredMixin, FormView):
         if not request.user.is_authenticated:
             return self.handle_no_permission()
 
-        self.event_detail = get_object_or_404(EventDetail.objects.select_related('event__community'), pk=kwargs['pk'])
+        self.event_detail = get_object_or_404(EventDetail.objects.filter(status__in=('pending', 'approved', 'rejected')).select_related('event__community'), pk=kwargs['pk'])
         self.community = self.event_detail.event.community
 
         # 権限チェック

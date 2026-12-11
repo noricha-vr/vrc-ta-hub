@@ -144,7 +144,7 @@ class SyncSearchConsoleTests(MockSearchConsoleMixin, TestCase):
     def setUpTestData(cls):
         cls.community = make_community()
         cls.event = make_event(cls.community, event_date=TARGET)
-        cls.detail = make_event_detail(cls.event)
+        cls.detail = make_event_detail(cls.event, status='approved')
 
     def test_backfill_command_fetches_requested_days_until_given_date(self):
         self.query.return_value.execute.return_value = {'rows': [api_row()]}

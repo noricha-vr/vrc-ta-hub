@@ -487,7 +487,7 @@ def get_event_detail_breakdown(
     event_details = (
         EventDetail.objects
         .select_related('event__community')
-        .filter(pk__in=event_detail_ids, event__community_id__in=community_ids)
+        .filter(pk__in=event_detail_ids, event__community_id__in=community_ids, status='approved')
     )
     detail_map = {ed.pk: ed for ed in event_details}
 
@@ -555,6 +555,7 @@ def get_post_publish_series(community_ids, *, days_after=14, top_n=5) -> dict:
         .filter(
             community_id__in=community_ids,
             content_type=PageAnalytics.ContentType.EVENT_DETAIL,
+            object_id__in=EventDetail.objects.filter(status='approved', event__community_id__in=community_ids).values('pk'),
         )
         .values('object_id')
         .annotate(pv=Sum('pv'))
@@ -567,7 +568,7 @@ def get_post_publish_series(community_ids, *, days_after=14, top_n=5) -> dict:
     event_details = (
         EventDetail.objects
         .select_related('event')
-        .filter(pk__in=event_detail_ids)
+        .filter(pk__in=event_detail_ids, status='approved')
     )
     detail_map = {ed.pk: ed for ed in event_details}
 
