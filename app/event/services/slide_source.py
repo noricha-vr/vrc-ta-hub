@@ -191,7 +191,7 @@ def mark_slide_fetch_pending(detail):
 
 def _eligible(detail):
     return (
-        not detail.is_article_ng and detail.status != 'rejected' and detail.deleted_at is None
+        not detail.is_article_ng and detail.status in ('pending', 'approved') and detail.deleted_at is None
         and detail.slide_url == detail.slide_fetch_url and is_importable(detail.slide_fetch_url)
     )
 

@@ -40,7 +40,7 @@ class LTApplicationListView(LoginRequiredMixin, ListView):
     def get_queryset(self):
         return EventDetail.objects.filter(
             _owned_lt_condition(self.request.user),
-            detail_type='LT',
+            detail_type='LT', status__in=('pending', 'approved', 'rejected'),
         ).select_related('event', 'event__community').distinct().order_by('-event__date', '-created_at')
 
 
@@ -55,8 +55,8 @@ class LTApplicationEditView(LoginRequiredMixin, UpdateView):
     def get_queryset(self):
         return EventDetail.objects.filter(
             _owned_lt_condition(self.request.user),
-            detail_type='LT',
-        ).exclude(status='rejected').select_related('event', 'event__community').distinct()
+            detail_type='LT', status__in=('pending', 'approved'),
+        ).select_related('event', 'event__community').distinct()
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)

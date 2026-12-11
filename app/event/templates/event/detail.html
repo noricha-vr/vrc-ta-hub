@@ -103,6 +103,7 @@
                         <time datetime="{{ event_detail.event.date|date:'Y-m-d' }}{% if event_detail.start_time %}T{{ event_detail.start_time|date:'H:i' }}{% endif %}">{{ event_detail.event.date|date:"Y年n月j日（D）" }}{% if event_detail.start_time %} {{ event_detail.start_time|date:"H:i" }}{% if event_detail.detail_type == 'LT' %}〜{{ event_detail.end_time|date:"H:i" }}{% endif %}{% endif %}</time>
                     </div>
                 </header>
+                {% if event_detail.status == 'draft' %}<div class="alert alert-secondary" role="status">この発表は公開前です。</div>{% endif %}
                 {% if can_manage_event_detail %}
                     {# id は表示順の回帰テスト（test_event_detail_admin_ui_order.py）が参照する #}
                     <div class="d-flex flex-wrap gap-2" id="admin-actions">
@@ -121,8 +122,8 @@
                             </form>
                         {% endif %}
 
-                        <a href="{% url 'event:detail_update' event_detail.id %}"
-                           class="btn btn-success me-2">編集</a>
+                        {% if event_detail.status != 'draft' %}<a href="{% url 'event:detail_update' event_detail.id %}"
+                           class="btn btn-success me-2">編集</a>{% endif %}
 
                         <a href="{% url 'community:detail' event_detail.event.community.pk %}"
                            class="btn btn-secondary me-2">{{ event_detail.event.community.name }}</a>

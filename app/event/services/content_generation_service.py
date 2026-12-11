@@ -169,7 +169,7 @@ def save_generated_article(event_detail: EventDetail, blog_output: BlogOutput) -
     started_transcript = (event_detail.cached_transcript, event_detail.cached_transcript_video_id)
     with transaction.atomic():
         current = EventDetail.all_objects.select_for_update().get(pk=event_detail.pk)
-        if current.is_article_ng:
+        if current.is_article_ng or current.status not in ('pending', 'approved') or current.deleted_at:
             return REFUSED
         if current.current_article_hash() != started_hash:
             return EDITED
@@ -391,6 +391,9 @@ def generate_blog(event_detail: EventDetail, model=None, sources: Optional[BlogS
     Returns:
         BlogOutput: タイトル、メタディスクリプション、本文を含むPydanticモデル
     """
+    if event_detail.status not in ('pending', 'approved') or event_detail.deleted_at:
+        return BlogOutput(title='', meta_description='', text='')
+
     # 環境変数からモデル名を取得（指定がない場合のデフォルト値）
     if model is None:
         model = os.environ.get('GEMINI_MODEL', 'google/gemini-3-flash-preview')

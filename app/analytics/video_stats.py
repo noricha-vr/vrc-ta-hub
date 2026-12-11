@@ -29,7 +29,7 @@ def sync_youtube_stats(target_date) -> int:
         return 0
 
     details = (
-        EventDetail.objects.filter(youtube_url__isnull=False)
+        EventDetail.objects.filter(status='approved', youtube_url__isnull=False)
         .exclude(youtube_url='')
         .order_by('pk')
         .values_list('pk', 'youtube_url')
@@ -76,7 +76,7 @@ def get_video_views(event_detail_ids, *, days=30) -> dict:
     if not event_detail_ids:
         return {}
 
-    details = EventDetail.objects.filter(pk__in=event_detail_ids).values_list('pk', 'youtube_url')
+    details = EventDetail.objects.filter(status='approved', pk__in=event_detail_ids).values_list('pk', 'youtube_url')
     video_by_detail = {}
     for detail_id, url in details:
         video_id = youtube_video_id(url)
@@ -123,7 +123,7 @@ def summarize_video_views(event_detail_ids, *, days=30):
     """
     views = get_video_views(event_detail_ids, days=days)
     by_video = {}
-    for detail_id, url in EventDetail.objects.filter(pk__in=views).values_list('pk', 'youtube_url'):
+    for detail_id, url in EventDetail.objects.filter(status='approved', pk__in=views).values_list('pk', 'youtube_url'):
         row = views[detail_id]
         if row['total'] is not None:
             by_video[youtube_video_id(url)] = row
@@ -157,7 +157,7 @@ def sync_youtube_analytics(target_date) -> int:
         {video_id for _, statistics in daily_statistics for video_id in statistics}
     )
     existing_details = set(
-        EventDetail.objects.filter(pk__in=set(detail_by_video.values())).values_list('pk', flat=True)
+        EventDetail.objects.filter(status='approved', pk__in=set(detail_by_video.values())).values_list('pk', flat=True)
     )
     saved = 0
     with transaction.atomic():
@@ -196,7 +196,7 @@ def get_video_watch_times(event_detail_ids, *, days=30):
     today = timezone.localdate()
     date_range = {'date__gte': today - timedelta(days=days), 'date__lt': today}
     keys_by_detail = {}
-    for pk, url, community_id in EventDetail.objects.filter(pk__in=event_detail_ids).values_list(
+    for pk, url, community_id in EventDetail.objects.filter(status='approved', pk__in=event_detail_ids).values_list(
         'pk', 'youtube_url', 'event__community_id',
     ):
         keys_by_detail[pk] = set()

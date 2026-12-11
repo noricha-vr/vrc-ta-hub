@@ -228,7 +228,7 @@ class EventDetailReviewAPIView(APIView):
         if not isinstance(discord_id, str) or re.fullmatch(r'[0-9]{17,20}', discord_id) is None:
             raise ValidationError({'discord_id': 'discord_id は17〜20桁の数字の文字列で指定してください。'})
 
-        event_detail = get_object_or_404(EventDetail.objects.select_related('event__community'), pk=pk)
+        event_detail = get_object_or_404(EventDetail.objects.filter(status__in=('pending', 'approved', 'rejected')).select_related('event__community'), pk=pk)
         account = SocialAccount.objects.filter(provider='discord', uid=discord_id).select_related('user').first()
         if account is None:
             raise PermissionDenied('この申請を確認する権限がありません。')
@@ -270,7 +270,7 @@ class EventDetailReviewAPIView(APIView):
                     raise _ReviewDeadlock from error
                 # 削除で負けた側なら、読み直しで 404 になる。
                 event_detail = get_object_or_404(
-                    EventDetail.objects.select_related('event__community'), pk=event_detail.pk,
+                    EventDetail.objects.filter(status__in=('pending', 'approved', 'rejected')).select_related('event__community'), pk=event_detail.pk,
                 )
 
 
@@ -516,12 +516,12 @@ class EventDetailAPIViewSet(DatabaseReconnectListMixin, viewsets.ModelViewSet):
 
         # Superuserは全て表示
         if user.is_superuser:
-            return annotate_vket_collab(EventDetail.objects.all().select_related('event', 'event__community'), 'event__')
+            return annotate_vket_collab(EventDetail.objects.filter(status__in=('pending', 'approved', 'rejected')).select_related('event', 'event__community'), 'event__')
 
         # 一般ユーザーは自分のコミュニティのみ
         user_community_ids = user.community_memberships.values_list('community_id', flat=True)
         return annotate_vket_collab(EventDetail.objects.filter(
-            event__community_id__in=user_community_ids
+            event__community_id__in=user_community_ids, status__in=('pending', 'approved', 'rejected')
         ).select_related('event', 'event__community'), 'event__')
 
     def perform_create(self, serializer):

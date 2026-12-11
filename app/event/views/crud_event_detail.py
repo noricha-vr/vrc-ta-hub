@@ -70,6 +70,7 @@ def _should_generate_on_save(form) -> bool:
     return bool(
         form.cleaned_data.get('generate_blog_article', False)
         and instance.detail_type == 'LT'
+        and instance.status in ('pending', 'approved')
         and not instance.is_article_ng
         and not instance.slide_generate_waiting
         and (instance.article_pdf or instance.youtube_url)
@@ -140,6 +141,9 @@ class EventDetailUpdateView(LoginRequiredMixin, AuthenticatedForbiddenMixin, Upd
     form_class = EventDetailForm
     template_name = 'event/detail_form.html'
 
+    def get_queryset(self):
+        return super().get_queryset().filter(status__in=('pending', 'approved', 'rejected'))
+
     def test_func(self):
         event_detail = self.get_object()
         # 発表者本人は自分の承認済みLTのみ更新可（発表者フローを保ちつつ権限範囲を限定する）。
@@ -203,6 +207,9 @@ class EventDetailUpdateView(LoginRequiredMixin, AuthenticatedForbiddenMixin, Upd
 class EventDetailDeleteView(LoginRequiredMixin, AuthenticatedForbiddenMixin, DeleteView):
     model = EventDetail
     template_name = 'event/detail_confirm_delete.html'
+
+    def get_queryset(self):
+        return super().get_queryset().filter(status__in=('pending', 'approved', 'rejected'))
 
     def test_func(self):
         event_detail = self.get_object()

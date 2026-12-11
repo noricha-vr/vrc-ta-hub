@@ -126,7 +126,7 @@
                                 <!-- パターン3: リスト風デザイン -->
                                 <td>
                                     <a href="{% url 'community:detail' event.community.pk %}">{{ event.community.name }}</a>
-                                    {% if event.details.exists %}
+                                    {% if event.details.all %}
                                         <ul class="list-group list-group-flush mt-2">
                                             {% for detail in event.details.all %}
                                                 <div class="mb-2">

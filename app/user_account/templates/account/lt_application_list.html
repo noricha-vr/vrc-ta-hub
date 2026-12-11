@@ -25,7 +25,7 @@
 </div>
 <div class="app-row-side">
 {% include 'account/includes/application_status.html' with app=app only %}
-{% if app.status != 'rejected' %}<a href="{% url 'account:lt_application_edit' app.pk %}" class="btn btn-sm btn-outline-secondary">編集</a>{% endif %}
+{% if app.status == 'pending' or app.status == 'approved' %}<a href="{% url 'account:lt_application_edit' app.pk %}" class="btn btn-sm btn-outline-secondary">編集</a>{% endif %}
 {% if app.status == 'approved' %}<a href="{% url 'event:detail' app.pk %}" class="btn btn-sm btn-outline-secondary">確認</a>{% endif %}
 </div></div>
 {% if app.status == 'rejected' and app.rejection_reason %}<p class="alert alert-warning mt-2 mb-0 py-2 small">却下理由: {{ app.rejection_reason }}</p>{% endif %}

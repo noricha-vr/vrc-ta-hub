@@ -57,7 +57,7 @@ def _get_bigquery_client():
 class GenerateBlogView(LoginRequiredMixin, View):
     def post(self, request, pk):
         try:
-            event_detail = EventDetail.objects.get(id=pk)
+            event_detail = EventDetail.objects.get(id=pk, status__in=('pending', 'approved'))
 
             if not can_manage_event_detail(request.user, event_detail):
                 messages.error(request, "Invalid request. You don't have permission to perform this action.")

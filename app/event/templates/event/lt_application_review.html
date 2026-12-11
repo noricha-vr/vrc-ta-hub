@@ -9,7 +9,9 @@
 {% block admin_header %}
 {% include 'ta_hub/admin/includes/page_header.html' with title='発表申請の審査' target=community.name only %}
 <p class="admin-muted">開催日時: {{ event_detail.event.date }} {{ event_detail.start_time }}</p>
-{% if event_detail.status == 'approved' %}
+{% if event_detail.status == 'draft' %}
+{% include 'ta_hub/admin/includes/status_chip.html' with label='公開前' only %}
+{% elif event_detail.status == 'approved' %}
 {% include 'ta_hub/admin/includes/status_chip.html' with label='承認済み' tone='success' only %}
 {% elif event_detail.status == 'rejected' %}
 {% include 'ta_hub/admin/includes/status_chip.html' with label='却下' tone='danger' only %}

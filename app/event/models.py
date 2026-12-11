@@ -424,6 +424,9 @@ class EventDetailQuerySet(models.QuerySet):
     ``hard_delete()`` を呼ぶか、``all_objects`` 側を経由する。
     """
 
+    def published(self):
+        return self.filter(status='approved')
+
     def delete(self):
         # update() は save() を発火させない高速 UPDATE。auto_now を伴う
         # updated_at は明示的に揃え、復元時の操作とも整合させる。
@@ -471,7 +474,7 @@ class EventDetailQuerySet(models.QuerySet):
         return updated
 
 
-class EventDetailManager(models.Manager):
+class EventDetailManager(models.Manager.from_queryset(EventDetailQuerySet)):
     """生存中（soft delete されていない）EventDetail のみを返すマネージャ。
 
     既存コード（views / API / 集計）の ``EventDetail.objects.filter(...)`` の挙動を
@@ -503,6 +506,7 @@ class EventDetail(models.Model):
     ]
 
     STATUS_CHOICES = [
+        ('draft', '下書き（公開前）'),
         ('pending', '承認待ち'),
         ('approved', '承認済み'),
         ('rejected', '却下'),
@@ -940,7 +944,7 @@ class EventDetail(models.Model):
         return (
             detail_type == 'LT'
             and article_consent == cls.ArticleConsent.OK
-            and status != REJECTED_STATUS
+            and status in ('pending', 'approved')
             and deleted_at is None
             and bool(has_slide or youtube_video_id(youtube_url))
         )
@@ -954,7 +958,7 @@ class EventDetail(models.Model):
         """
         return (
             models.Q(article_consent=cls.ArticleConsent.OK, deleted_at__isnull=True)
-            & ~models.Q(status=REJECTED_STATUS)
+            & models.Q(status__in=('pending', 'approved'))
         )
 
     def video_article_ready(self) -> bool:

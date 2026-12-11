@@ -6,7 +6,7 @@ from datetime import datetime, time, timedelta
 
 def next_lt_start_time(event, *, exclude_detail_pk=None) -> time:
     """同じ開催回の申請中・承認済みの発表に続く開始時刻を返す。"""
-    slots = event.details.filter(detail_type='LT', status__in=['pending', 'approved'])
+    slots = event.details.filter(detail_type='LT', status__in=['draft', 'pending', 'approved'])
     if exclude_detail_pk is not None:
         slots = slots.exclude(pk=exclude_detail_pk)
     return _calc_next_lt_start_time(

@@ -252,7 +252,7 @@ class EventDetailMediaFormMixin:
                 # slide_fetch_url の無い記事用 PDF は手動登録なので残す。
                 instance.slide_source_file = None
                 reset_slide_fetch(instance)
-            if instance.is_article_ng or instance.status == 'rejected' or instance.deleted_at:
+            if instance.is_article_ng or instance.status not in ('pending', 'approved') or instance.deleted_at:
                 reset_slide_fetch(instance)
             elif is_importable(instance.slide_url) and not uploaded and not instance.slide_source_file:
                 # 同じ URL の処理中・成功・失敗を、関係ない編集で巻き戻さない。
