@@ -48,7 +48,7 @@ SHELL := /bin/bash
 .SHELLFLAGS := -o pipefail -c
 
 DATE      := $(shell date +%Y%m%d_%H%M%S)
-DUMPS_DIR := dumps
+DUMPS_DIR ?= $(HOME)/backups/vrc-ta-hub
 
 DB_SECRET_SUFFIX := PASSWORD
 LOCAL_DB_NAME     = $(shell docker compose exec -T vrc-ta-hub printenv DB_NAME 2>/dev/null || grep '^DB_NAME=' .env.local | cut -d= -f2-)
@@ -96,30 +96,30 @@ define assert_dump_is_usable
 		{ echo "ERROR: $(1) has no table definitions (dump likely failed)." >&2; rm -f "$(1)"; exit 1; }
 endef
 
-db-backup: ## 本番DBバックアップ → dumps/
+db-backup: ## 本番DBバックアップ → $(DUMPS_DIR)
 	$(require_prod_env)
-	@mkdir -p $(DUMPS_DIR)
+	@install -d -m 700 "$(HOME)/backups" "$(DUMPS_DIR)"
 	@$(PROD_DB_RUN) sh -c '\
 		echo "Backing up production DB ($$DB_NAME)..."; \
 		$(PROD_MYSQL_EXEC) $(COMPOSE_DB_SERVICE) mysqldump -h "$$DB_HOST" -u "$$DB_USER" $(PROD_DUMP_OPTS) "$$DB_NAME"' \
-		| gzip > $(DUMPS_DIR)/production_$(DATE).sql.gz
+		| gzip > "$(DUMPS_DIR)/production_$(DATE).sql.gz"
 	$(call assert_dump_is_usable,$(DUMPS_DIR)/production_$(DATE).sql.gz)
 	@echo "Done: $(DUMPS_DIR)/production_$(DATE).sql.gz"
 
-db-backup-local: ## ローカルDBバックアップ → dumps/
-	@mkdir -p $(DUMPS_DIR)
+db-backup-local: ## ローカルDBバックアップ → $(DUMPS_DIR)
+	@install -d -m 700 "$(HOME)/backups" "$(DUMPS_DIR)"
 	@echo "Backing up Docker Compose local DB ($(LOCAL_DB_NAME))..."
 	@docker compose exec -T -e MYSQL_PWD="$(LOCAL_DB_AUTH)" db mysqldump -u "$(LOCAL_DB_USER)" --single-transaction --routines --triggers --no-tablespaces "$(LOCAL_DB_NAME)" \
-		| gzip > $(DUMPS_DIR)/local_$(DATE).sql.gz
+		| gzip > "$(DUMPS_DIR)/local_$(DATE).sql.gz"
 	@echo "Done: $(DUMPS_DIR)/local_$(DATE).sql.gz"
 
 db-pull: ## 本番DB → ローカルDB
 	$(require_prod_env)
-	@mkdir -p $(DUMPS_DIR)
+	@install -d -m 700 "$(HOME)/backups" "$(DUMPS_DIR)"
 	@$(PROD_DB_RUN) sh -c '\
 		echo "Dumping production DB ($$DB_NAME)..."; \
 		$(PROD_MYSQL_EXEC) $(COMPOSE_DB_SERVICE) mysqldump -h "$$DB_HOST" -u "$$DB_USER" $(PROD_DUMP_OPTS) "$$DB_NAME"' \
-		| gzip > $(DUMPS_DIR)/production.sql.gz
+		| gzip > "$(DUMPS_DIR)/production.sql.gz"
 	$(call assert_dump_is_usable,$(DUMPS_DIR)/production.sql.gz)
 	@echo "Restoring to Docker Compose DB service ($(COMPOSE_DB_SERVICE))..."
 	@APP_SERVICE="$(COMPOSE_APP_SERVICE)" \
@@ -137,10 +137,10 @@ db-verify-local: ## アプリコンテナ経由でローカルDB復元結果を�
 db-push: ## ローカルDB → 本番DB（確認プロンプト + 自動backup）
 	$(require_prod_env)
 	@echo "WARNING: This will OVERWRITE the production database with local data."
-	@mkdir -p $(DUMPS_DIR)
+	@install -d -m 700 "$(HOME)/backups" "$(DUMPS_DIR)"
 	@echo "Dumping Docker Compose local DB ($(LOCAL_DB_NAME))..."
 	@docker compose exec -T -e MYSQL_PWD="$(LOCAL_DB_AUTH)" db mysqldump -u "$(LOCAL_DB_USER)" --single-transaction --routines --triggers --no-tablespaces "$(LOCAL_DB_NAME)" \
-		| gzip > $(DUMPS_DIR)/local.sql.gz
+		| gzip > "$(DUMPS_DIR)/local.sql.gz"
 	$(call assert_dump_is_usable,$(DUMPS_DIR)/local.sql.gz)
 	@$(PROD_DB_RUN) bash -e -o pipefail -c '\
 		$(assert_prod_db_name_is_identifier); \
@@ -158,6 +158,6 @@ db-push: ## ローカルDB → 本番DB（確認プロンプト + 自動backup�
 		echo "Restoring to production DB ($$DB_NAME)..."; \
 		$(PROD_MYSQL_EXEC) $(COMPOSE_DB_SERVICE) mysql -h "$$DB_HOST" -u "$$DB_USER" \
 			-e "DROP DATABASE IF EXISTS \`$$DB_NAME\`; CREATE DATABASE \`$$DB_NAME\`;"; \
-		gunzip -c $(DUMPS_DIR)/local.sql.gz \
+		gunzip -c "$(DUMPS_DIR)/local.sql.gz" \
 			| $(PROD_MYSQL_EXEC) $(COMPOSE_DB_SERVICE) mysql -h "$$DB_HOST" -u "$$DB_USER" "$$DB_NAME"'
 	@echo "Done: $(LOCAL_DB_NAME) → production"

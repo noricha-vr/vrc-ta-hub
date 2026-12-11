@@ -104,7 +104,11 @@ class ProductionDbEnvTests(unittest.TestCase):
         self.assertIn("mysqldump", call["args"])
         self.assertNotIn("printenv", call["args"])
         self.assertNotIn(self.values["DB_PASSWORD"], result.stdout + result.stderr)
-        with gzip.open(self.root / "dumps/production_fixture.sql.gz", "rt") as source:
+        dump_dir = self.root / "backups/vrc-ta-hub"
+        self.assertEqual(dump_dir.stat().st_mode & 0o777, 0o700)
+        self.assertEqual((self.root / "backups").stat().st_mode & 0o777, 0o700)
+        self.assertFalse((self.root / "dumps").exists())
+        with gzip.open(dump_dir / "production_fixture.sql.gz", "rt") as source:
             self.assertIn("CREATE TABLE", source.read())
 
 
