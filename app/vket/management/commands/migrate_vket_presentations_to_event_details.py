@@ -15,6 +15,7 @@ from django.utils import timezone
 from community.constants import weekday_code
 from event.models import Event, EventDetail
 from twitter import signals as twitter_signals
+from twitter.models import TweetQueue
 from vket.application_link import _normalized, is_normal_presentation
 from vket.models import VketCollaboration, VketParticipation, VketPresentation
 from vket.services import _detail_belongs_to, annotate_vket_collab
@@ -204,7 +205,8 @@ class Command(BaseCommand):
             manifest = {'run_id': str(uuid.uuid4()), 'mode': 'apply' if apply else 'dry-run',
                         'executed_at': timezone.now(), 'settings_snapshot': snapshot_settings(collaborations),
                         'created_event_ids': [], 'created_detail_ids': [], 'updated_details': [],
-                        'updated_participations': [], 'updated_presentations': [], 'updated_collaborations': [], 'soft_deleted_detail_ids': []}
+                        'updated_participations': [], 'updated_presentations': [], 'updated_collaborations': [],
+                        'soft_deleted_detail_ids': [], 'soft_deleted_details': [], 'blocked_pending_deletions': []}
             if apply and result['theme_too_long']:
                 raise CommandError(f"theme_too_long={result['theme_too_long']}; 変更はありません")
             if apply:
@@ -269,17 +271,20 @@ class Command(BaseCommand):
             if p.pk in blocked:
                 continue
             if d and d.deleted_at is None and d.status in ('approved', 'draft'):
+                locked_detail = EventDetail.all_objects.select_for_update().get(pk=d.pk)
+                if locked_detail.deleted_at is not None or locked_detail.status not in ('approved', 'draft'):
+                    continue
                 changes = {}
-                if d.applicant_id is None and p.applied_by_id is not None:
+                if locked_detail.applicant_id is None and p.applied_by_id is not None:
                     changes['applicant_id'] = {'before': None, 'after': p.applied_by_id}
-                    d.applicant_id = p.applied_by_id
-                if d.source == '' and not is_normal_presentation(pres):
+                    locked_detail.applicant_id = p.applied_by_id
+                if locked_detail.source == '' and not is_normal_presentation(pres):
                     changes['source'] = {'before': '', 'after': 'vket'}
-                    d.source = 'vket'
+                    locked_detail.source = 'vket'
                 if changes:
-                    d._vket_publication_sync = True
-                    d.save(update_fields=[key.removesuffix('_id') for key in changes] + ['updated_at'])
-                    manifest['updated_details'].append({'id': d.pk, 'fields': changes})
+                    locked_detail._vket_publication_sync = True
+                    locked_detail.save(update_fields=[key.removesuffix('_id') for key in changes] + ['updated_at'])
+                    manifest['updated_details'].append({'id': locked_detail.pk, 'fields': changes})
             elif not d and pres.pk in create_ids and p.published_event_id:
                 detail = EventDetail(event=p.published_event, speaker=pres.speaker, theme=pres.theme,
                     start_time=pres.confirmed_start_time or pres.requested_start_time or p.published_event.start_time,
@@ -321,9 +326,34 @@ class Command(BaseCommand):
                             kept.append(detail_id)
                             continue
                         if detail.deleted_at is None:
+                            has_recording_review = hasattr(detail, 'recording_review_item')
+                            if detail.youtube_url or has_recording_review:
+                                kept.append(detail_id)
+                                manifest['blocked_pending_deletions'].append({
+                                    'detail_id': detail.pk,
+                                    'reason': 'has_recording_or_video',
+                                    'has_youtube_url': bool(detail.youtube_url),
+                                    'has_recording_review': has_recording_review,
+                                })
+                                continue
+                            queues_before = list(
+                                TweetQueue.objects.filter(event_detail=detail).values(
+                                    'pk', 'tweet_type', 'status', 'scheduled_at', 'generated_text',
+                                ).order_by('pk')
+                            )
+                            detail_before = {
+                                'id': detail.pk,
+                                'event_id': detail.event_id,
+                                'speaker': detail.speaker,
+                                'theme': detail.theme,
+                                'status': detail.status,
+                                'youtube_url': detail.youtube_url,
+                                'tweet_queues_before': queues_before,
+                            }
                             detail._vket_publication_sync = True
                             detail.soft_delete()
                             manifest['soft_deleted_detail_ids'].append(detail.pk)
+                            manifest['soft_deleted_details'].append(detail_before)
                     if kept:
                         remaining[part_id] = kept
                     else:

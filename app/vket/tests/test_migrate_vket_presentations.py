@@ -234,3 +234,62 @@ class MigrateVketPresentationsTests(TestCase):
             self.collab.settings_json['pending_presentation_deletions'][str(self.part.pk)],
             [moved_detail.pk],
         )
+
+    def test_pending_deletion_records_queue_snapshot_and_blocks_video_detail(self):
+        detail_with_queue = make_event_detail(self.event, status='approved', theme='キュー付き削除対象')
+        queue = TweetQueue.objects.create(
+            tweet_type='lt',
+            community=self.community,
+            event=self.event,
+            event_detail=detail_with_queue,
+            status='ready',
+            generated_text='未投稿テキスト',
+            scheduled_at=timezone.now() + timedelta(hours=1),
+        )
+        video_detail = make_event_detail(
+            self.event, status='approved', theme='動画付き削除対象',
+            youtube_url='https://www.youtube.com/watch?v=abcdefghijk',
+        )
+        self.collab.settings_json = {
+            'pending_presentation_deletions': {str(self.part.pk): [detail_with_queue.pk, video_detail.pk]},
+        }
+        self.collab.save(update_fields=['settings_json'])
+        data = self.manifest(self.run_command('--apply', '--apply-pending-deletions'))
+        detail_with_queue.refresh_from_db()
+        video_detail.refresh_from_db()
+        self.assertIsNotNone(detail_with_queue.deleted_at)
+        self.assertIsNone(video_detail.deleted_at)
+        self.assertEqual(data['soft_deleted_detail_ids'], [detail_with_queue.pk])
+        self.assertEqual(data['soft_deleted_details'][0]['id'], detail_with_queue.pk)
+        self.assertIn(
+            queue.pk,
+            [q['pk'] for q in data['soft_deleted_details'][0]['tweet_queues_before']],
+        )
+        self.assertEqual(data['blocked_pending_deletions'][0]['detail_id'], video_detail.pk)
+        self.collab.refresh_from_db()
+        self.assertEqual(
+            self.collab.settings_json['pending_presentation_deletions'][str(self.part.pk)],
+            [video_detail.pk],
+        )
+
+    def test_applicant_backfill_does_not_overwrite_concurrent_speaker_link(self):
+        speaker_user = make_user(user_name='concurrent-speaker', email='concurrent-speaker@example.com')
+        detail = make_event_detail(self.event, status='approved', applicant=None, theme='同時紐づけテスト')
+        self.presentation(published_event_detail=detail)
+
+        from vket.management.commands import migrate_vket_presentations_to_event_details as cmd_mod
+        original_inspect = cmd_mod.inspect
+        injected = {'done': False}
+
+        def inspect_then_link(collaborations):
+            res = original_inspect(collaborations)
+            if not injected['done']:
+                injected['done'] = True
+                EventDetail.all_objects.filter(pk=detail.pk).update(applicant=speaker_user)
+            return res
+
+        from unittest.mock import patch
+        with patch.object(cmd_mod, 'inspect', side_effect=inspect_then_link):
+            self.run_command('--apply')
+        detail.refresh_from_db()
+        self.assertEqual(detail.applicant_id, speaker_user.pk)
