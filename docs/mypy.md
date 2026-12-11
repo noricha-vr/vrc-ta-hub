@@ -29,20 +29,33 @@ bash scripts/run_mypy.sh
 ### Docker コンテナ内で実行
 
 `requirements.txt` に mypy + django-stubs を入れているので、コンテナ再ビルド後は
-使い捨てコンテナ内でも実行できる。ワークツリー全体を読み取り専用でマウントするため、
-起動中コンテナの状態には依存しない。
+使い捨てコンテナ内でも実行できる。`pyproject.toml` は読み取り専用でマウントし、
+キャッシュ出力先を `--cache-dir=/tmp/.mypy_cache` へ逃がす（`app` は Django の `logging_config.py` が
+`/app/logs` を作成するため通常マウントする）。また `django-stubs` 初期化用に `TESTING=1` と
+型チェック専用の固定ダミー env を渡す。
 
 ```bash
 docker compose build vrc-ta-hub
-docker compose run --rm --no-deps \
-  -v "$PWD:/workspace:ro" -w /workspace \
-  vrc-ta-hub mypy app/event/services/ --config-file pyproject.toml
+RUN_MYPY_VIA_DOCKER=1 bash scripts/run_mypy.sh
+```
+
+直接 `docker run`（`.env.local` の無い worktree でも動作）で厳密に exit code（エラーがあれば非 0）を見たい場合:
+
+```bash
+docker run --rm --network=none \
+  -v "$PWD/app:/app" -v "$PWD/pyproject.toml:/pyproject.toml:ro" \
+  -e TESTING=1 -e DEBUG=True -e SECRET_KEY=dummy \
+  -e GOOGLE_API_KEY=dummy -e GOOGLE_CALENDAR_ID=dummy \
+  -e GEMINI_API_KEY=dummy -e REQUEST_TOKEN=dummy \
+  vrc-ta-hub-vrc-ta-hub:latest \
+  mypy event/services/ --config-file /pyproject.toml --cache-dir=/tmp/.mypy_cache
 ```
 
 依存同期済みのローカル環境では、同じ検証を次のコマンドで実行できる。
 
 ```bash
-mypy app/event/services/ --config-file pyproject.toml
+cd app && TESTING=1 DEBUG=True SECRET_KEY=dummy GOOGLE_API_KEY=dummy GOOGLE_CALENDAR_ID=dummy GEMINI_API_KEY=dummy REQUEST_TOKEN=dummy \
+  mypy event/services/ --config-file ../pyproject.toml
 ```
 
 ## 設定の見どころ (`pyproject.toml`)

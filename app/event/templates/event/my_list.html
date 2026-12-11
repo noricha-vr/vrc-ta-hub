@@ -220,7 +220,7 @@
                                 {% url 'event:detail_delete' detail.pk as delete_url %}
                                 {% with detail_id=detail.pk|stringformat:'s' %}
                                     {% with panel_id='detail-delete-'|add:detail_id message='「'|add:detail.theme|add:'」を削除しますか？ この操作は取り消せません。' %}
-                                        {% include 'ta_hub/admin/includes/confirm_panel.html' with panel_id=panel_id message=message label='発表を削除の確認' action_url=delete_url submit_label='この発表を削除する' csrf_token=csrf_token only %}
+                                        {% include 'ta_hub/admin/includes/confirm_panel.html' with panel_id=panel_id message=message label='発表を削除の確認' action_url=delete_url submit_label='この発表を削除する' csrf_token=csrf_token details_template='event/includes/detail_delete_warnings.html' detail=detail same_theme_details=detail.same_theme_details only %}
                                     {% endwith %}
                                 {% endwith %}
                                 {% endif %}
