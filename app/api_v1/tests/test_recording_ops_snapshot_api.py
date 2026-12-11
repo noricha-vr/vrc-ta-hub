@@ -18,6 +18,7 @@ from api_v1.recording_ops_snapshot_serializers import (
     REQUIRED_SNAPSHOT_SECTIONS,
     RecordingOpsSnapshotIngestSerializer,
 )
+from api_v1.tests.schema_helpers import get_internal_schema
 from event.admin import RecordingOpsSnapshotAdmin
 from event.models import RecordingOpsSnapshot
 from tests.factories import make_user
@@ -311,9 +312,7 @@ class RecordingOpsSnapshotAPITest(TestCase):
         self.assertFalse(model_admin.has_change_permission(req))
         self.assertFalse(model_admin.has_delete_permission(req))
 
-        schema_resp = APIClient().get(f"{reverse('schema')}?format=json")
-        self.assertEqual(schema_resp.status_code, status.HTTP_200_OK)
-        schema = json.loads(schema_resp.content)
+        schema = get_internal_schema()
         self.assertIn("/api/v1/recording-ops/snapshot/", schema["paths"])
         post_op = schema["paths"]["/api/v1/recording-ops/snapshot/"]["post"]
-        self.assertEqual(post_op["security"], [{"APIKeyAuth": []}])
+        self.assertEqual(post_op["security"], [{"BearerAuth": []}, {"ApiKeyHeaderAuth": []}])

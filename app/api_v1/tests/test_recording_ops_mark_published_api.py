@@ -8,6 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from api_v1.tests.schema_helpers import get_internal_schema
 from event.models import EventDetail, RecordingEditOrder, RecordingReviewItem
 from tests.factories import make_community, make_event, make_event_detail, make_user
 from user_account.models import APIKey
@@ -250,9 +251,8 @@ class RecordingOpsMarkPublishedAPITest(TestCase):
         )
 
     def test_openapi_schema_includes_mark_published(self):
-        resp = APIClient().get(reverse("schema"), HTTP_ACCEPT="application/vnd.oai.openapi+json")
-        self.assertEqual(resp.status_code, 200)
-        self.assertIn("/api/v1/recording-ops/items/{detail_id}/mark-published/", resp.json()["paths"])
+        payload = get_internal_schema()
+        self.assertIn("/api/v1/recording-ops/items/{detail_id}/mark-published/", payload["paths"])
 
     def test_already_published_stops_and_atomic_transcript(self):
         detail = self._make_detail()

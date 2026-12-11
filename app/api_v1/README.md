@@ -1,6 +1,9 @@
 # API v1 ドキュメント
 
-このAPIは、コミュニティ、イベント、およびイベント詳細に関する情報を提供します。
+この API は、集会・開催回・発表の公開情報取得と、管理中の集会の発表登録・編集を提供します。
+
+使い方・コード例・エラーの対処は [開発者ガイド](https://vrc-ta-hub.com/api/guide/) を参照してください。
+[Swagger UI](https://vrc-ta-hub.com/api/docs/) / [ReDoc](https://vrc-ta-hub.com/api/redoc/) / [OpenAPI JSON](https://vrc-ta-hub.com/api/schema/?format=json) は、外部向け10パス・14操作のみを掲載しています。
 
 ## エンドポイント
 
@@ -8,7 +11,7 @@
 
 ### コミュニティ
 
-- `GET /community/`: すべてのコミュニティを取得
+- `GET /community/`: 承認済み・活動中・掲載可・タグ非空の集会を取得
 - `GET /community/{id}/`: 特定のコミュニティを取得
 - `GET /community/gathering-list/`: TaAGatheringListSys 向けの `sample.json` 互換形式で集会一覧を取得
 
@@ -19,7 +22,7 @@
 
 ### イベント
 
-- `GET /event/`: すべてのイベントを取得
+- `GET /event/`: 承認済み・活動中の集会の今日以降の開催回を取得
 - `GET /event/{id}/`: 特定のイベントを取得
 
 #### フィルタリングオプション
@@ -32,7 +35,7 @@
 
 ### イベント詳細
 
-- `GET /event_detail/`: すべてのイベント詳細を取得
+- `GET /event_detail/`: 承認済み・活動中の集会の承認済み発表を取得（過去も含む）
 - `GET /event_detail/{id}/`: 特定のイベント詳細を取得
 
 #### フィルタリングオプション
@@ -105,11 +108,16 @@
 
 ## 認証
 
-このAPIは現在、認証を必要としません。
+公開読み取り API は認証不要で、API キーを送っても無視されます。
+管理 API `/event-details/` は `Authorization: Bearer <KEY>` または `X-API-Key: <KEY>` で認証します。セッション認証も使用できます。
+キーは [API管理](https://vrc-ta-hub.com/account/api-keys/) で作成します。通常は無期限・IP 制限なし・読み書き可能です。
+
+管理 API は一覧・取得・POST・PUT・PATCH・DELETE と、本文と状態を含む `GET /event-details/my_events/` に対応しています。
+作成時に `status` を省略すると `approved`（即公開）、`recording_policy` を省略すると `forbidden`（撮影禁止）になります。テスト投稿は `status: "pending"` を明示してください。
 
 ## レート制限
 
-匿名ユーザーと認証済みユーザーに対して、レート制限が適用されています。
+匿名ユーザーと認証済みユーザーともに100リクエスト / 分です。超過時は `429 throttled` を返します。
 
 ## CORS
 
@@ -117,9 +125,10 @@ Cross-Origin Resource Sharing (CORS) が有効になっています。
 
 ## 注意事項
 
-- このAPIは読み取り専用です。データの作成、更新、削除はサポートしていません。
-- イベントとイベント詳細のエンドポイントは、現在日付以降のデータのみを返します。
-- すべてのエンドポイントで、Django Filter Backendを使用したフィルタリングが可能です。
+- 公開読み取りの `event_detail`（アンダースコア）と管理 CRUD の `event-details`（ハイフン）は異なります。
+- `/event/` は今日以降の開催回、`/event_detail/` は過去も含む承認済み発表を返します。
+- 公開一覧はページネーションなしの JSON 配列です。フィルタは上記の公開一覧のみで、管理 CRUD と gathering-list は非対応です。
+- 管理 API の `generate_from_pdf` 自体は自動生成を起動しません。記事生成は同意・状態・資料登録条件により別途非同期で予約されます。
 
 ## エラーハンドリング
 

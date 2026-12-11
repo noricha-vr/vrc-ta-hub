@@ -100,13 +100,15 @@ DeepWikiは、GitHubリポジトリのコードを自動解析し、AIが生成�
 イベント詳細の作成・編集・削除が可能なAPIエンドポイント：
 
 - エンドポイント: `https://vrc-ta-hub.com/api/v1/event-details/`
-- 認証方法: APIキー認証（Bearer Token）またはセッション認証
-- 権限: コミュニティオーナーは自分のイベントのみ、管理者は全イベントを操作可能
+- 認証方法: APIキー認証（`Authorization: Bearer <KEY>` または `X-API-Key: <KEY>`）またはセッション認証
+- 権限: 主催者・スタッフは所属集会の発表、運営は全発表を操作可能
+
+作成時の `status` 省略は `approved`（即公開）、`recording_policy` 省略は `forbidden`（撮影禁止）です。
 
 #### APIキーの取得方法
 
 1. [アカウント設定](https://vrc-ta-hub.com/account/settings/)にログイン
-2. 「API管理」セクションから「APIキー管理」ページへ移動
+2. アカウント設定の「API管理」から API キーの一覧へ移動
 3. 新規APIキーを作成（キーは一度しか表示されません）
 
 #### リクエスト例
@@ -119,16 +121,21 @@ curl -X POST \
   -d '{
     "event": 1,
     "detail_type": "LT",
+    "status": "pending",
+    "recording_policy": "forbidden",
     "speaker": "発表者名",
     "theme": "発表テーマ",
     "start_time": "20:00:00",
-    "duration": 30,
-    "generate_from_pdf": true
+    "duration": 30
   }' \
   https://vrc-ta-hub.com/api/v1/event-details/
 ```
 
 ### APIドキュメント
+
+- **開発者ガイド**: [使い方・コード例・エラーの対処](https://vrc-ta-hub.com/api/guide/)
+
+公開 OpenAPI は外部開発者向けの10パス・14操作です。Swagger UI と ReDoc は未ログインでも利用できます。
 
 - **Swagger UI**: [https://vrc-ta-hub.com/api/docs/](https://vrc-ta-hub.com/api/docs/)
 - **ReDoc**: [https://vrc-ta-hub.com/api/redoc/](https://vrc-ta-hub.com/api/redoc/)

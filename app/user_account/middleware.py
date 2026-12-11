@@ -64,6 +64,10 @@ class DebugLoginSkipMiddleware:
 class DiscordAuthRequiredMiddleware:
     """ログイン済みでDiscord未連携のユーザーをDiscord連携ページへリダイレクト."""
 
+    EXEMPT_EXACT_PATHS = frozenset({
+        '/api/guide/', '/api/docs/', '/api/redoc/', '/api/schema/',
+    })
+
     # リダイレクトを除外するパス（無限ループ防止）
     EXEMPT_PATHS = [
         '/account/logout/',
@@ -107,6 +111,8 @@ class DiscordAuthRequiredMiddleware:
 
         # 除外パスはスキップ
         path = request.path
+        if path in self.EXEMPT_EXACT_PATHS:
+            return False
         if any(path.startswith(exempt) for exempt in self.EXEMPT_PATHS):
             return False
 

@@ -101,7 +101,7 @@
 | 外部連携 | Discord 通知の保存 | `/community/<id>/webhook/update/`（POST） | 対象集会の主催者・スタッフ | 集会設定「通知と連携」→「Discord通知」→画面下「通知を保存」 | [Discord Webhookを設定する](settings/discord.md) | 記載あり |
 | 外部連携 | Discord 通知のテスト送信 | `/community/<id>/webhook/test/`（POST） | 対象集会の主催者・スタッフ。Webhook 設定済み | 集会設定「テスト送信」 | [Discord Webhookを設定する](settings/discord.md) | 記載あり |
 | 外部連携 | 発表申請・撮影の設定保存 | `/community/<id>/lt-settings/update/`（POST） | 対象集会の主催者・スタッフ | 集会設定「発表の受付」→画面下「発表受付を保存」 | [発表申請の受付と撮影を設定する](settings/lt-application.md) | 記載あり |
-| 外部連携 | API管理・APIキー一覧 | `/account/api-keys/` | ログインユーザー本人 | 集会設定「通知と連携」→「API管理」 | [APIキーを作成・無効化する](settings/api-key.md) | 記載あり |
+| 外部連携 | API管理・APIキー一覧 | `/account/api-keys/` | ログインユーザー本人 | アカウント設定または集会設定「通知と連携」→「API管理」 | [APIキーを作成・無効化する](settings/api-key.md) | 記載あり |
 | 外部連携 | APIキーの作成 | `/account/api-key/create/`（POST） | ログインユーザー本人 | API管理「新規APIキー作成」→「APIキーを作成」→画面上部の保管欄「コピー」（値を確認する時は「表示」） | [APIキーを作成・無効化する](settings/api-key.md) | 記載あり |
 | 外部連携 | APIキーの無効化 | `/account/api-key/<id>/delete/`（POST） | キーの所有者本人 | API管理のキーのカード「無効化…」→確認欄「このAPIキーを無効化する」 | [APIキーを作成・無効化する](settings/api-key.md) | 記載あり |
 | 告知・X | X告知テンプレート一覧 | `/twitter/template/list/` | 主催者・スタッフは所属集会分。`is_superuser` は全件 | 集会設定「通知と連携」→「テンプレート管理」 | [Xの告知文テンプレートを作る](settings/x-template.md) | 記載あり |
@@ -192,9 +192,10 @@
 | API | 定期ルールの未来回削除 | `/api/v1/recurrence-rules/<id>/delete_future_events/` | 認証必須。対象取得は `is_superuser` のみ | 通常メニューなし | — | 対象外（運営用 API） |
 | API | API 用ログイン入口 | `/api-auth/login/` | 未ログインの利用者 | API 閲覧用の入口。同じ公開ログイン view を使用 | — | 対象外（既存ログイン画面の別入口） |
 | API | API 用ログアウト | `/api-auth/logout/` | API 閲覧用セッションの利用者 | API 閲覧用の認証操作 | — | 対象外（API 閲覧用補助画面） |
-| API | API スキーマ | `/api/schema/` | API 利用者 | 通常メニューなし | — | 対象外（開発者向け仕様データ） |
-| API | API ドキュメント画面 | `/api/docs/` | 開発時のみ | URL 直接 | — | 対象外（DEBUG 時限定） |
-| API | API 仕様閲覧画面 | `/api/redoc/` | 開発時のみ | URL 直接 | — | 対象外（DEBUG 時限定） |
+| API | API 開発者ガイド | `/api/guide/` | 誰でも | フッター・API管理 | 開発者向けガイド | 記載あり |
+| API | API スキーマ | `/api/schema/` | 誰でも | APIドキュメント・API管理 | 開発者向け公開 OpenAPI | 記載あり |
+| API | API ドキュメント画面 | `/api/docs/` | 誰でも | APIドキュメント・API管理 | 公開 API の Swagger UI | 記載あり |
+| API | API 仕様閲覧画面 | `/api/redoc/` | 誰でも | APIドキュメント・API管理 | 公開 API の ReDoc | 記載あり |
 | 管理 | 管理画面 | `/admin/` 以下 | 管理画面のアクセス権を持つ運営 | 運営用の管理画面リンク | — | 対象外（admin） |
 | 管理 | 管理画面のログイン入口 | `/admin/login/` | — | 公開ログインへ転送 | — | 対象外（独立画面なし） |
 | 内部配信 | ヘルスチェック | `/health` | 監視処理 | 通常メニューなし | — | 対象外（監視用応答） |

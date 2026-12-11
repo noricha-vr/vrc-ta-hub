@@ -8,6 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from api_v1.tests.schema_helpers import get_internal_schema
 from event.models import EventDetail
 from tests.factories import make_community, make_event, make_event_detail, make_user
 from user_account.models import APIKey
@@ -188,6 +189,5 @@ class RecordingOpsArticleStatusAPITest(TestCase):
         self.assertIn(str(detail.pk), resp.json()["items"])
 
     def test_openapi_schema_includes_endpoint(self):
-        resp = APIClient().get(reverse("schema"), HTTP_ACCEPT="application/vnd.oai.openapi+json")
-        self.assertEqual(resp.status_code, 200)
-        self.assertIn("/api/v1/recording-ops/article-status/", resp.json()["paths"])
+        payload = get_internal_schema()
+        self.assertIn("/api/v1/recording-ops/article-status/", payload["paths"])

@@ -5,6 +5,7 @@ import re
 from allauth.socialaccount.models import SocialAccount
 from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
 from django.db import OperationalError, transaction
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django_filters import rest_framework as filters
@@ -12,7 +13,7 @@ from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import serializers, viewsets, status
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.decorators import action
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
@@ -296,13 +297,15 @@ class CommunityFilter(filters.FilterSet):
 @extend_schema_view(
     list=extend_schema(
         summary="集会一覧取得",
-        description="承認済みでアクティブな集会の一覧を取得します。",
-        tags=["Community"]
+        description="承認済み・活動中・掲載可・タグ非空の集会を返します。認証不要、ページネーションなしの JSON 配列です。",
+        tags=["集会（公開）"],
+        responses={200: CommunitySerializer(many=True), 400: OpenApiTypes.OBJECT, 429: OpenApiTypes.OBJECT, 503: OpenApiTypes.OBJECT}
     ),
     retrieve=extend_schema(
         summary="集会詳細取得",
-        description="指定IDの集会詳細情報を取得します。",
-        tags=["Community"]
+        description="掲載対象の集会を取得します。対象外または存在しない ID は 404。認証不要です。",
+        tags=["集会（公開）"],
+        responses={200: CommunitySerializer, 404: OpenApiTypes.OBJECT, 429: OpenApiTypes.OBJECT}
     )
 )
 class CommunityViewSet(DatabaseReconnectListMixin, viewsets.ReadOnlyModelViewSet):
@@ -324,9 +327,9 @@ class CommunityViewSet(DatabaseReconnectListMixin, viewsets.ReadOnlyModelViewSet
             "VRChat ワールド内の TaAGatheringListSys がそのまま読み込める JSON 形式で、"
             "承認済みかつアクティブな技術系・学術系集会の一覧を返します。"
         ),
-        tags=["Community"],
+        tags=["集会（公開）"],
         # OpenAPI は fields を持つ専用 serializer を参照し、to_representation 実装との差分で壊れないようにする。
-        responses=GatheringListSchemaSerializer(many=True),
+        responses={200: GatheringListSchemaSerializer(many=True), 429: OpenApiTypes.OBJECT},
     )
     @action(detail=False, methods=['get'], url_path='gathering-list')
     def gathering_list(self, request):
@@ -372,14 +375,16 @@ class EventFilter(filters.FilterSet):
 
 @extend_schema_view(
     list=extend_schema(
-        summary="イベント一覧取得",
-        description="今後開催予定のイベント一覧を取得します。",
-        tags=["Event"]
+        summary="開催回一覧取得",
+        description="承認済み・活動中の集会の今日以降の開催回を返します。認証不要、ページネーションなしの JSON 配列です。",
+        tags=["開催回（公開）"],
+        responses={200: EventSerializer(many=True), 400: OpenApiTypes.OBJECT, 429: OpenApiTypes.OBJECT, 503: OpenApiTypes.OBJECT}
     ),
     retrieve=extend_schema(
-        summary="イベント詳細取得",
-        description="指定IDのイベント詳細情報を取得します。",
-        tags=["Event"]
+        summary="開催回詳細取得",
+        description="今日以降の開催回を取得します。対象外または存在しない ID は 404。認証不要です。",
+        tags=["開催回（公開）"],
+        responses={200: EventSerializer, 404: OpenApiTypes.OBJECT, 429: OpenApiTypes.OBJECT}
     )
 )
 class EventViewSet(DatabaseReconnectListMixin, viewsets.ReadOnlyModelViewSet):
@@ -409,14 +414,16 @@ class EventDetailFilter(filters.FilterSet):
 
 @extend_schema_view(
     list=extend_schema(
-        summary="イベント詳細一覧取得（公開）",
-        description="承認済み集会のイベント詳細一覧を取得します。",
-        tags=["EventDetail"]
+        summary="公開発表一覧取得",
+        description="承認済み・活動中の集会の承認済み発表を返します。過去の発表も対象です。認証不要、ページネーションなしの JSON 配列です。",
+        tags=["発表（公開）"],
+        responses={200: EventDetailSerializer(many=True), 400: OpenApiTypes.OBJECT, 429: OpenApiTypes.OBJECT, 503: OpenApiTypes.OBJECT}
     ),
     retrieve=extend_schema(
-        summary="イベント詳細取得（公開）",
-        description="指定IDのイベント詳細情報を取得します。",
-        tags=["EventDetail"]
+        summary="公開発表取得",
+        description="公開対象の発表を取得します。対象外または存在しない ID は 404。認証は不要です。",
+        tags=["発表（公開）"],
+        responses={200: EventDetailSerializer, 404: OpenApiTypes.OBJECT, 429: OpenApiTypes.OBJECT}
     )
 )
 class EventDetailViewSet(DatabaseReconnectListMixin, viewsets.ReadOnlyModelViewSet):
@@ -433,72 +440,52 @@ class EventDetailViewSet(DatabaseReconnectListMixin, viewsets.ReadOnlyModelViewS
 
 @extend_schema_view(
     list=extend_schema(
-        summary="イベント詳細一覧取得（認証必須）",
-        description="認証ユーザーのイベント詳細一覧を取得します。コミュニティオーナーは自分のイベントのみ、Superuserは全イベントを取得できます。",
-        tags=["EventDetail API"],
-        parameters=[
-            OpenApiParameter(
-                name="Authorization",
-                description="Bearer {APIキー} 形式で指定",
-                required=True,
-                type=str,
-                location=OpenApiParameter.HEADER,
-            ),
-        ],
+        summary='管理中の集会の発表一覧', tags=['発表の管理'],
+        description='API キーまたはセッションで認証します。所属集会の発表を返します（運営は全件）。event はネスト形式で本文は含みません。クエリフィルタ非対応。',
+        responses={200: EventDetailSerializer(many=True), 403: OpenApiTypes.OBJECT, 429: OpenApiTypes.OBJECT},
     ),
     create=extend_schema(
-        summary="イベント詳細作成",
-        description="新しいイベント詳細を作成します。generate_from_pdfをtrueに設定し、slide_fileにPDFをアップロードすると内容が自動生成されます。",
-        tags=["EventDetail API"],
-        examples=[
-            OpenApiExample(
-                "LT作成例",
-                value={
-                    "event": 1,
-                    "detail_type": "LT",
-                    "start_time": "20:00:00",
-                    "duration": 30,
-                    "speaker": "発表者名",
-                    "theme": "発表テーマ",
-                    "h1": "タイトル",
-                    "contents": "内容",
-                    "generate_from_pdf": False
-                },
-            ),
-        ],
+        summary='発表を登録', tags=['発表の管理'],
+        description='主催者・スタッフの集会に登録します。status 省略時は approved（即公開）、recording_policy 省略時は forbidden（撮影禁止）です。PDF 添付は multipart/form-data を使用します。',
+        responses={201: EventDetailWriteSerializer, 400: OpenApiTypes.OBJECT, 403: OpenApiTypes.OBJECT, 429: OpenApiTypes.OBJECT},
+        examples=[OpenApiExample('承認待ちの発表登録', value={
+            'event': 1, 'detail_type': 'LT', 'start_time': '20:00:00', 'duration': 30,
+            'speaker': '発表者名', 'theme': '発表テーマ', 'status': 'pending', 'recording_policy': 'forbidden',
+        }, request_only=True)],
     ),
     retrieve=extend_schema(
-        summary="イベント詳細取得",
-        description="指定IDのイベント詳細を取得します。",
-        tags=["EventDetail API"]
+        summary='発表を取得', tags=['発表の管理'],
+        description='所属集会の発表を取得します。他集会の発表 ID は 404 です。event はネスト形式で本文は含みません。',
+        responses={200: EventDetailSerializer, 403: OpenApiTypes.OBJECT, 404: OpenApiTypes.OBJECT, 429: OpenApiTypes.OBJECT},
     ),
     update=extend_schema(
-        summary="イベント詳細更新",
-        description="イベント詳細を更新します。",
-        tags=["EventDetail API"]
+        summary='発表を更新', tags=['発表の管理'],
+        description='必須項目を含めて更新します。status は無視され、draft は指定不可。撮影方針の変更はできません。Vket コラボ期間中は日時がロックされます。',
+        responses={200: EventDetailWriteSerializer, 400: OpenApiTypes.OBJECT, 403: OpenApiTypes.OBJECT, 404: OpenApiTypes.OBJECT, 429: OpenApiTypes.OBJECT},
     ),
     partial_update=extend_schema(
-        summary="イベント詳細部分更新",
-        description="イベント詳細を部分的に更新します。",
-        tags=["EventDetail API"]
+        summary='発表を部分更新', tags=['発表の管理'],
+        description='変更する項目だけ送信します。他集会の開催回への移動は 400、他集会の発表 ID は 404。status は無視され、draft は指定不可。撮影方針の変更はできません。Vket コラボ期間中は日時がロックされます。',
+        responses={200: EventDetailWriteSerializer, 400: OpenApiTypes.OBJECT, 403: OpenApiTypes.OBJECT, 404: OpenApiTypes.OBJECT, 429: OpenApiTypes.OBJECT},
     ),
     destroy=extend_schema(
-        summary="イベント詳細削除",
-        description="イベント詳細を削除します。",
-        tags=["EventDetail API"]
+        summary='発表を削除', tags=['発表の管理'],
+        description='主催者・スタッフの集会の発表を削除します。他集会の発表 ID は 404、Vket コラボのロック期間中の削除は 403 vket_locked です。',
+        responses={204: None, 403: OpenApiTypes.OBJECT, 404: OpenApiTypes.OBJECT, 429: OpenApiTypes.OBJECT},
     ),
     my_events=extend_schema(
-        summary="自分のイベント詳細一覧",
-        description="認証ユーザーのコミュニティに紐づくイベント詳細一覧を取得します。",
-        tags=["EventDetail API"]
-    )
+        summary='本文と状態を含む所属集会の発表一覧', tags=['発表の管理'],
+        description='event は開催回 ID のフラット形式。h1・contents・status を含みます。draft は返しません。クエリフィルタ非対応。',
+        responses={200: EventDetailMyEventsSerializer(many=True), 403: OpenApiTypes.OBJECT, 429: OpenApiTypes.OBJECT},
+    ),
 )
 class EventDetailAPIViewSet(DatabaseReconnectListMixin, viewsets.ModelViewSet):
     """
     EventDetailのCRUD API
     認証: APIキーまたはセッション認証
-    権限: コミュニティオーナーまたはSuperuser
+    権限: 集会の主催者・スタッフまたはスーパーユーザー
     """
+    queryset = EventDetail.objects.none()
     authentication_classes = [APIKeyAuthentication, SessionAuthentication]
     permission_classes = [IsAuthenticated]
     parser_classes = [MultiPartParser, FormParser, JSONParser]
@@ -523,6 +510,13 @@ class EventDetailAPIViewSet(DatabaseReconnectListMixin, viewsets.ModelViewSet):
         return annotate_vket_collab(EventDetail.objects.filter(
             event__community_id__in=user_community_ids, status__in=('pending', 'approved', 'rejected')
         ).select_related('event', 'event__community'), 'event__')
+
+    def get_object(self):
+        try:
+            return super().get_object()
+        except Http404 as exc:
+            # 管理 API の公開エラー契約を DRF の not_found に揃える。
+            raise NotFound(str(exc)) from exc
 
     def perform_create(self, serializer):
         serializer.save()
@@ -589,15 +583,6 @@ class EventDetailAPIViewSet(DatabaseReconnectListMixin, viewsets.ModelViewSet):
         summary="定期ルール一覧取得",
         description="定期イベントのルール一覧を取得します。",
         tags=["RecurrenceRule API"],
-        parameters=[
-            OpenApiParameter(
-                name="Authorization",
-                description="Bearer {APIキー} 形式で指定",
-                required=True,
-                type=str,
-                location=OpenApiParameter.HEADER,
-            ),
-        ],
     ),
     retrieve=extend_schema(
         summary="定期ルール詳細取得",

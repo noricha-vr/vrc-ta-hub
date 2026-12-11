@@ -1,7 +1,6 @@
 """動画編集プロキシ R2 署名配信・EDL v1 確定指示キュー API の結合テスト。"""
 from __future__ import annotations
 
-import json
 import uuid
 from datetime import timedelta
 from unittest.mock import MagicMock, patch
@@ -16,6 +15,7 @@ from rest_framework import status
 from rest_framework.test import APIClient
 
 from community.constants import RecordingPolicy
+from api_v1.tests.schema_helpers import get_internal_schema
 from event.admin import RecordingEditOrderAdmin, RecordingReviewItemAdmin
 from event.models import EventDetail, RecordingEditOrder, RecordingReviewItem
 from event.services.recurrence_override import delete_event_with_tombstones
@@ -2354,9 +2354,7 @@ class RecordingOpsAPITest(TestCase):
             self.assertFalse(item_d.compensating_stop_pending)
 
     def test_openapi_schema_includes_recording_ops_endpoints(self):
-        response = self.client.get(f"{reverse('schema')}?format=json")
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        payload = json.loads(response.content)
+        payload = get_internal_schema()
         paths = payload["paths"]
 
         machine_only = [
@@ -2370,7 +2368,7 @@ class RecordingOpsAPITest(TestCase):
         ]
         for path, method in machine_only:
             self.assertIn(path, paths)
-            self.assertEqual(paths[path][method]["security"], [{"APIKeyAuth": []}])
+            self.assertEqual(paths[path][method]["security"], [{"BearerAuth": []}, {"ApiKeyHeaderAuth": []}])
 
         schemas = payload["components"]["schemas"]
         self.assertEqual(set(schemas["StalePendingStopItem"]["required"]), {
@@ -2387,7 +2385,7 @@ class RecordingOpsAPITest(TestCase):
         for path, method in staff_paths:
             self.assertIn(path, paths)
             security = paths[path][method]["security"]
-            self.assertEqual(security, [{"APIKeyAuth": []}])
+            self.assertEqual(security, [{"BearerAuth": []}, {"ApiKeyHeaderAuth": []}])
             self.assertNotIn({}, security)
 
     def test_unapproved_detail_blocks_normal_ops_but_allows_stop_publish_and_blocks_stop_cancel(self):

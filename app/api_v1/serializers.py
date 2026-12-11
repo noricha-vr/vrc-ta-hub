@@ -78,12 +78,12 @@ class CommunitySerializer(serializers.ModelSerializer):
             'platform', 'tags', 'allow_poster_repost', 'recording_allowed'
         ]
 
-    def get_poster_image(self, obj):
+    def get_poster_image(self, obj) -> str | None:
         if obj.poster_image:
             return obj.poster_image.url
         return None
 
-    def get_group_id(self, obj):
+    def get_group_id(self, obj) -> str | None:
         return _extract_group_id(obj.group_url)
 
 
@@ -249,9 +249,15 @@ class EventDetailWriteSerializer(serializers.ModelSerializer):
     """EventDetail作成・更新用シリアライザー"""
     special_recording_error = '特別企画の撮影は API では設定できません。主催者の画面で出演者全員の確認をつけて設定してください。'
     status = serializers.ChoiceField(choices=[('pending', '承認待ち')], required=False)
-    generate_from_pdf = serializers.BooleanField(write_only=True, required=False, default=False)
+    generate_from_pdf = serializers.BooleanField(
+        write_only=True, required=False, default=False,
+        help_text='現在このパラメータ自体は自動生成を起動しません（記事自動生成は別途、同意・状態・資料登録条件により非同期で予約されます）。',
+    )
     # 録画側で作った字幕。YouTube はクラウドの IP からの字幕取得を弾くので、記事生成の字幕キャッシュへ直接入れる
-    transcript = serializers.CharField(write_only=True, required=False, allow_blank=False, max_length=200_000)
+    transcript = serializers.CharField(
+        write_only=True, required=False, allow_blank=False, max_length=200_000,
+        help_text='通常は省略できる連携用の字幕。YouTube 動画 URL がある発表のみ登録できます。',
+    )
 
     def to_internal_value(self, data):
         if hasattr(data, 'get'):
@@ -329,6 +335,10 @@ class EventDetailWriteSerializer(serializers.ModelSerializer):
             'generate_from_pdf', 'transcript'
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
+        extra_kwargs = {
+            'source': {'help_text': '通常は省略できる連携用の登録経路。vket は指定できません。'},
+            'source_url': {'help_text': '通常は省略できる連携元の URL。'},
+        }
         
     def validate_event(self, value):
         """イベントの所有者確認"""
@@ -431,6 +441,10 @@ class EventDetailWriteSerializer(serializers.ModelSerializer):
 
 
 class EventDetailMyEventsSerializer(VketCollabFieldsMixin, EventDetailWriteSerializer):
+    status = serializers.ChoiceField(
+        choices=[c for c in EventDetail.STATUS_CHOICES if c[0] != 'draft'], read_only=True,
+    )
+
     class Meta(EventDetailWriteSerializer.Meta):
         fields = EventDetailWriteSerializer.Meta.fields + ['is_vket_collab', 'vket_collaboration_slug']
 

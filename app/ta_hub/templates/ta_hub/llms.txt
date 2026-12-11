@@ -11,7 +11,10 @@
 
 ## 構造化データAPI
 
-- [OpenAPIスキーマ]({{ site_base }}api/schema/): JSON形式の全データ仕様
+- [APIドキュメント]({{ site_base }}api/guide/): 認証・コード例・エラーの対処
+- [Swagger UI]({{ site_base }}api/docs/): 公開APIを試す
+
+- [OpenAPIスキーマ]({{ site_base }}api/schema/): 公開APIのOpenAPI仕様
 - [集会一覧API]({{ site_base }}api/v1/community/): JSON
 - [イベント一覧API]({{ site_base }}api/v1/event/): JSON
 - [発表詳細API]({{ site_base }}api/v1/event_detail/): JSON
