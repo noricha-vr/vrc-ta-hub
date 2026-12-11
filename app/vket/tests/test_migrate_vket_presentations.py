@@ -12,6 +12,7 @@ from django.utils import timezone
 from community.constants import weekday_code
 from event.models import Event, EventDetail
 from tests.factories import make_community, make_event, make_event_detail, make_user
+from twitter.models import TweetQueue
 from vket.models import VketCollaboration, VketParticipation, VketPresentation
 
 COMMAND = 'migrate_vket_presentations_to_event_details'
@@ -195,3 +196,41 @@ class MigrateVketPresentationsTests(TestCase):
                          {str(self.part.pk): [detail.pk]})
         self.assertEqual(self.collab.settings_json['other'], 'kept')
         self.assertNotIn('pending_presentation_deletions', self.collab.settings_json)
+
+    def test_apply_suppresses_tweet_queue_for_created_approved_detail(self):
+        self.presentation()
+        data = self.manifest(self.run_command('--apply'))
+        self.assertEqual(len(data['created_detail_ids']), 1)
+        detail = EventDetail.objects.get(pk=data['created_detail_ids'][0])
+        self.assertEqual(detail.status, 'approved')
+        self.assertEqual(TweetQueue.objects.filter(event_detail=detail).count(), 0)
+
+    def test_create_missing_events_is_idempotent_with_schedule_confirmed_at(self):
+        community = make_community(name='MissingEventCommunity')
+        part = VketParticipation.objects.create(
+            collaboration=self.collab, community=community, progress='applied', applied_by=self.user,
+            requested_date=self.day, requested_start_time=time(20), requested_duration=45,
+        )
+        first = self.manifest(self.run_command('--apply', '--create-missing-events'))
+        part.refresh_from_db()
+        self.assertIsNotNone(part.published_event_id)
+        self.assertIsNotNone(part.schedule_confirmed_at)
+        self.assertTrue(first['ready_for_cutover'])
+        second = self.manifest(self.run_command('--apply', '--create-missing-events'))
+        self.assertEqual(second['change_count'], 0)
+        self.assertTrue(second['ready_for_cutover'])
+
+    def test_pending_deletion_skips_detail_moved_to_another_event(self):
+        other_event = make_event(self.community, event_date=self.day + timedelta(days=2), start_time=time(21))
+        moved_detail = make_event_detail(other_event, status='approved', theme='別開催回へ移動済みの発表')
+        self.collab.settings_json = {'pending_presentation_deletions': {str(self.part.pk): [moved_detail.pk]}}
+        self.collab.save(update_fields=['settings_json'])
+        data = self.manifest(self.run_command('--apply', '--apply-pending-deletions'))
+        moved_detail.refresh_from_db()
+        self.assertIsNone(moved_detail.deleted_at)
+        self.assertEqual(data['soft_deleted_detail_ids'], [])
+        self.collab.refresh_from_db()
+        self.assertEqual(
+            self.collab.settings_json['pending_presentation_deletions'][str(self.part.pk)],
+            [moved_detail.pk],
+        )

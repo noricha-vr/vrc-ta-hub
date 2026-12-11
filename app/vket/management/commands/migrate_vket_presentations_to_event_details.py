@@ -3,19 +3,45 @@ import copy
 import json
 import uuid
 from collections import Counter
+from contextlib import contextmanager
+from unittest.mock import patch
 
 from django.core.management.base import BaseCommand, CommandError
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import transaction
+from django.db.models.signals import post_save
 from django.utils import timezone
 
 from community.constants import weekday_code
 from event.models import Event, EventDetail
+from twitter import signals as twitter_signals
 from vket.application_link import _normalized, is_normal_presentation
 from vket.models import VketCollaboration, VketParticipation, VketPresentation
-from vket.services import annotate_vket_collab
+from vket.services import _detail_belongs_to, annotate_vket_collab
 
 KEYS = ('normal_application_links', 'normal_application_event_ids', 'pending_presentation_deletions')
+
+
+@contextmanager
+def suppress_tweet_signals():
+    """移行中の EventDetail 保存で意図しない告知キュー作成・生成スレッド起動を起こさない。"""
+    receivers = (
+        twitter_signals.queue_slide_share_tweet,
+        twitter_signals.queue_event_detail_tweet,
+    )
+    disconnected = []
+    for receiver in receivers:
+        if post_save.disconnect(receiver, sender=EventDetail):
+            disconnected.append(receiver)
+    try:
+        with patch(
+            'twitter.services.tweet_generation.start_tweet_generation',
+            side_effect=lambda *args, **kwargs: None,
+        ):
+            yield
+    finally:
+        for receiver in disconnected:
+            post_save.connect(receiver, sender=EventDetail)
 
 
 def collab_flags():
@@ -145,7 +171,8 @@ def inspect(collaborations):
 def ready(result):
     return not any(result[k] for k in ('theme_too_long', 'blocking', 'unresolved_empty_applicants',
                    'duplicate_candidates', 'missing_events', 'missing_datetime',
-                   'pending_presentation_deletions', 'create_details', 'is_vket_collab_changed'))
+                   'pending_presentation_deletions', 'schedule_confirmed_at_missing',
+                   'create_details', 'is_vket_collab_changed'))
 
 
 class Command(BaseCommand):
@@ -181,11 +208,12 @@ class Command(BaseCommand):
             if apply and result['theme_too_long']:
                 raise CommandError(f"theme_too_long={result['theme_too_long']}; 変更はありません")
             if apply:
-                self.apply_changes(options, collaborations, result, parts, presentations, blocked, manifest)
+                with suppress_tweet_signals():
+                    self.apply_changes(options, collaborations, result, parts, presentations, blocked, manifest)
                 after, _, _, _ = inspect(collaborations)
                 flags = collab_flags()
                 after['is_vket_collab_changed'] = [pk for pk in before_flags.keys() & flags.keys()
-                                                   if bool(before_flags[pk]) != bool(flags[pk])]
+                                                   if before_flags[pk] != flags[pk]]
                 result_after = after
             else:
                 result_after = result
@@ -214,9 +242,6 @@ class Command(BaseCommand):
             if p.pk in blocked:
                 continue
             changes = {}
-            if p.published_event_id and p.schedule_confirmed_at is None:
-                changes['schedule_confirmed_at'] = {'before': None, 'after': timezone.now()}
-                p.schedule_confirmed_at = changes['schedule_confirmed_at']['after']
             if (not p.published_event_id and active(p) and options['create_missing_events']
                     and p.effective_date and p.effective_start_time):
                 event, created = Event.objects.get_or_create(community_id=p.community_id, date=p.effective_date,
@@ -230,6 +255,9 @@ class Command(BaseCommand):
                     continue
                 changes['published_event_id'] = {'before': None, 'after': event.pk}
                 p.published_event = event
+            if p.published_event_id and p.schedule_confirmed_at is None:
+                changes['schedule_confirmed_at'] = {'before': None, 'after': timezone.now()}
+                p.schedule_confirmed_at = changes['schedule_confirmed_at']['after']
             if changes:
                 p.save(update_fields=[key.removesuffix('_id') for key in changes] + ['updated_at'])
                 manifest['updated_participations'].append({'id': p.pk, 'fields': changes})
@@ -281,10 +309,15 @@ class Command(BaseCommand):
                         if not isinstance(detail_id, int) or isinstance(detail_id, bool) or detail_id <= 0:
                             kept.append(detail_id)
                             continue
-                        detail = EventDetail.all_objects.filter(pk=detail_id).select_related('event').first()
+                        detail = (
+                            EventDetail.all_objects.select_for_update()
+                            .select_related('event')
+                            .filter(pk=detail_id)
+                            .first()
+                        )
                         if detail is None:
                             continue
-                        if detail.event.community_id != part.community_id or detail.vket_presentations.exists():
+                        if not _detail_belongs_to(part, detail) or detail.vket_presentations.exists():
                             kept.append(detail_id)
                             continue
                         if detail.deleted_at is None:
