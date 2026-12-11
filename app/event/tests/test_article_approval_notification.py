@@ -1,4 +1,5 @@
 """承認で公開になった記事の通知を、審査ページと一覧の両方で確かめる。"""
+from datetime import timedelta
 from unittest.mock import patch
 
 from django.db import transaction
@@ -26,7 +27,7 @@ class ArticleApprovalNotificationTest(TestCase):
         self.community = make_community(
             owner=self.owner, webhook_url='https://discord.com/api/webhooks/123/token',
         )
-        self.event = make_event(self.community)
+        self.event = make_event(self.community, event_date=timezone.localdate() - timedelta(days=1))
         self.client.force_login(self.owner)
 
     def _detail(self, **changes):

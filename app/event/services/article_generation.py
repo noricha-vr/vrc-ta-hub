@@ -13,7 +13,7 @@ from functools import partial
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, Q
 from django.urls import reverse
 from django.utils import timezone
 
@@ -37,6 +37,10 @@ from event.services.media_service import ensure_pdf_thumbnail
 from website.constants import build_site_url
 
 logger = logging.getLogger(__name__)
+
+NOTIFICATION_BATCH_SIZE = 5
+NOTIFICATION_SCAN_LIMIT = 50
+NOTIFICATION_TIME_BUDGET_SECONDS = 15
 
 DEFAULT_BATCH_SIZE = 1
 MAX_BATCH_SIZE = 2
@@ -281,7 +285,7 @@ def _after_generated(pk: int) -> None:
 
 
 def schedule_article_notification_on_approval(detail: EventDetail) -> None:
-    """承認前の行ロック中に記事の通知担当を決め、コミット後に送る。
+    """承認前の行ロック中に、発表終了前なら待機し、終了後ならコミット後の通知担当を決める。
 
     pending を確認した承認トランザクション内で、status を変える前に呼ぶ。
     通知日時があれば承認前の作成メールなので Discord だけ、なければ公開メールも送る。
@@ -293,10 +297,130 @@ def schedule_article_notification_on_approval(detail: EventDetail) -> None:
     if not EventDetail.all_objects.filter(EventDetail.article_notifiable_q(), pk=detail.pk).exists():
         return
     claimed_at = timezone.now()
-    send_email = detail.article_published_notified_at is None
-    EventDetail.all_objects.filter(pk=detail.pk).update(article_published_notified_at=claimed_at)
+    if not detail.is_presentation_ended(claimed_at):
+        EventDetail.all_objects.filter(pk=detail.pk).update(article_notification_pending_since=claimed_at)
+        detail.article_notification_pending_since = claimed_at
+        return
+    previous_notified_at = detail.article_published_notified_at
+    send_email = previous_notified_at is None
+    EventDetail.all_objects.filter(pk=detail.pk).update(
+        article_published_notified_at=claimed_at, article_notification_pending_since=None,
+    )
+    detail.article_notification_pending_since = None
     detail.article_published_notified_at = claimed_at
-    transaction.on_commit(partial(_send_article_approval_notification, detail.pk, claimed_at, send_email))
+    transaction.on_commit(
+        partial(_send_article_approval_notification, detail.pk, claimed_at, send_email, previous_notified_at)
+    )
+
+
+def process_scheduled_article_notifications(limit: int = NOTIFICATION_BATCH_SIZE) -> dict:
+    """発表が終了した通知待ちを取得し、送信の担当を確定してから知らせる。"""
+    counts = {'sent': 0, 'skipped': 0, 'waiting': 0, 'failed': 0, 'processed': 0}
+    now = timezone.now()
+    started = _monotonic()
+    last_pending_since = None
+    last_pk = None
+    scanned = 0
+    while counts['processed'] < limit:
+        if scanned and _monotonic() - started >= NOTIFICATION_TIME_BUDGET_SECONDS:
+            break
+        queryset = (
+            EventDetail.all_objects.filter(
+                article_notification_pending_since__isnull=False,
+                event__date__lte=timezone.localdate(now),
+            )
+            .select_related('event__community', 'applicant')
+            .order_by('article_notification_pending_since', 'pk')
+        )
+        if last_pending_since is not None:
+            queryset = queryset.filter(
+                Q(article_notification_pending_since__gt=last_pending_since)
+                | Q(article_notification_pending_since=last_pending_since, pk__gt=last_pk)
+            )
+        candidates = list(queryset[:NOTIFICATION_SCAN_LIMIT])
+        if not candidates:
+            break
+        for detail in candidates:
+            if counts['processed'] >= limit:
+                break
+            if scanned and _monotonic() - started >= NOTIFICATION_TIME_BUDGET_SECONDS:
+                break
+            scanned += 1
+            last_pending_since = detail.article_notification_pending_since
+            last_pk = detail.pk
+            if not detail.is_presentation_ended(now):
+                counts['waiting'] += 1
+                continue
+            pk = detail.pk
+            claimed_at = None
+            try:
+                with transaction.atomic():
+                    locked = (
+                        EventDetail.all_objects.select_for_update(of=('self',))
+                        .select_related('event__community', 'applicant').get(pk=pk)
+                    )
+                    if locked.article_notification_pending_since is None:
+                        continue
+                    if (
+                        not EventDetail.all_objects.filter(
+                            EventDetail.article_notifiable_q(), pk=pk, status='approved',
+                        ).exists()
+                        or locked.article_state() == EventDetail.ArticleState.NONE
+                    ):
+                        EventDetail.all_objects.filter(pk=pk).update(article_notification_pending_since=None)
+                        counts['skipped'] += 1
+                        counts['processed'] += 1
+                        continue
+                    if not locked.is_presentation_ended(now):
+                        counts['waiting'] += 1
+                        continue
+                    previous_notified_at = locked.article_published_notified_at
+                    pending_since = locked.article_notification_pending_since
+                    send_email = previous_notified_at is None
+                    claimed_at = timezone.now()
+                    EventDetail.all_objects.filter(pk=pk).update(
+                        article_notification_pending_since=None, article_published_notified_at=claimed_at,
+                    )
+                    recipient = get_material_reminder_recipient(locked) if send_email else None
+                published_detail = get_published_article_for_notification(pk)
+                if published_detail is None:
+                    _release_claim(pk, claimed_at)
+                    counts['skipped'] += 1
+                elif not published_detail.is_presentation_ended():
+                    _defer_claim(
+                        pk, claimed_at,
+                        restore_notified_at=previous_notified_at, pending_since=pending_since,
+                    )
+                    counts['waiting'] += 1
+                    continue
+                else:
+                    sent = True
+                    if send_email:
+                        sent = _send_published_notification(published_detail, recipient)
+                    elif not article_discord_replaced_by_video_notice(published_detail):
+                        edit_url = build_site_url(reverse('account:lt_application_edit', kwargs={'pk': pk}))
+                        article_url = build_site_url(reverse('event:detail', kwargs={'pk': pk}))
+                        sent = send_discord_notification_for_article(published_detail, edit_url, article_url)
+                    if sent:
+                        counts['sent'] += 1
+                    else:
+                        _release_claim(pk, claimed_at)
+                        counts['failed'] += 1
+            except Exception:
+                logger.exception('article_scheduled_notification_failed', extra={
+                    'event_type': 'article_scheduled_notification_failed', 'event_detail_id': pk,
+                })
+                if claimed_at is not None:
+                    _release_claim(pk, claimed_at)
+                counts['failed'] += 1
+            counts['processed'] += 1
+        if len(candidates) < NOTIFICATION_SCAN_LIMIT:
+            break
+    counts['pending'] = EventDetail.all_objects.filter(article_notification_pending_since__isnull=False).count()
+    logger.info('article_scheduled_notifications_run', extra={
+        'event_type': 'article_scheduled_notifications_run', **counts,
+    })
+    return counts
 
 
 def _release_claim(pk: int, claimed_at: datetime) -> None:
@@ -306,7 +430,28 @@ def _release_claim(pk: int, claimed_at: datetime) -> None:
     ).update(article_published_notified_at=None)
 
 
-def _send_article_approval_notification(pk: int, claimed_at: datetime, send_email: bool) -> None:
+def _defer_claim(
+    pk: int,
+    claimed_at: datetime,
+    *,
+    restore_notified_at: datetime | None = None,
+    pending_since: datetime | None = None,
+) -> None:
+    """送信直前に延期を検知した時、自分が入れた通知日時だけ戻して通知待ちへ戻す。"""
+    EventDetail.all_objects.filter(
+        pk=pk, article_published_notified_at=claimed_at,
+    ).update(
+        article_published_notified_at=restore_notified_at,
+        article_notification_pending_since=pending_since or timezone.now(),
+    )
+
+
+def _send_article_approval_notification(
+    pk: int,
+    claimed_at: datetime,
+    send_email: bool,
+    previous_notified_at: datetime | None = None,
+) -> None:
     """承認時に決めた担当で送る。送る直前の同意・公開状態と記事本文を読み直す。
 
     送る条件を満たさず見送った時は、承認時に取った担当を戻す（作成メール済みの記事も、
@@ -317,12 +462,18 @@ def _send_article_approval_notification(pk: int, claimed_at: datetime, send_emai
         if detail is None:
             _release_claim(pk, claimed_at)
             return
+        if not detail.is_presentation_ended():
+            _defer_claim(pk, claimed_at, restore_notified_at=previous_notified_at)
+            return
         if send_email:
             recipient = get_material_reminder_recipient(detail)
             # 宛先の取得の間に変わることがあるので、メールを送る直前にも読み直す。
             detail = get_published_article_for_notification(pk)
             if detail is None:
                 _release_claim(pk, claimed_at)
+                return
+            if not detail.is_presentation_ended():
+                _defer_claim(pk, claimed_at, restore_notified_at=previous_notified_at)
                 return
             if not _send_published_notification(detail, recipient):
                 _release_claim(pk, claimed_at)
@@ -364,10 +515,20 @@ def _notify_first_time(pk: int) -> None:
             )
             return
         notified_at = timezone.now()
+        if detail.status == 'approved' and not detail.is_presentation_ended(notified_at):
+            with transaction.atomic():
+                EventDetail.all_objects.filter(
+                    EventDetail.article_notifiable_q(), pk=pk, status='approved',
+                    article_published_notified_at__isnull=True,
+                ).update(article_notification_pending_since=notified_at)
+            logger.info('article_published_notification_deferred', extra={
+                'event_type': 'article_published_notification_deferred', 'event_detail_id': pk,
+            })
+            return
         with transaction.atomic():
             first_time = EventDetail.all_objects.filter(
                 EventDetail.article_notifiable_q(), pk=pk, article_published_notified_at__isnull=True,
-            ).update(article_published_notified_at=notified_at)
+            ).update(article_published_notified_at=notified_at, article_notification_pending_since=None)
             if not first_time:
                 return
             # UPDATE が取った行ロック中に読み直す。承認前の取得なら作成メールだけを送り、
@@ -379,6 +540,11 @@ def _notify_first_time(pk: int) -> None:
                 EventDetail.all_objects.filter(
                     pk=pk, article_published_notified_at=notified_at,
                 ).update(article_published_notified_at=None)
+                return
+            if detail.status == 'approved' and not detail.is_presentation_ended(notified_at):
+                EventDetail.all_objects.filter(pk=pk, article_published_notified_at=notified_at).update(
+                    article_published_notified_at=None, article_notification_pending_since=notified_at,
+                )
                 return
             recipient = get_material_reminder_recipient(detail)
             claimed_status = detail.status
@@ -392,6 +558,9 @@ def _notify_first_time(pk: int) -> None:
                 or detail.status != claimed_status
             ):
                 _release_claim(pk, notified_at)
+                return
+            if detail.status == 'approved' and not detail.is_presentation_ended():
+                _defer_claim(pk, notified_at)
                 return
             if not _send_published_notification(detail, recipient):
                 _release_claim(pk, notified_at)
