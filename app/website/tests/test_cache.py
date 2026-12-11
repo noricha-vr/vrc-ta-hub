@@ -16,8 +16,11 @@ from django.core.exceptions import ImproperlyConfigured
 from django.db import connection
 from django.test import SimpleTestCase, TestCase, override_settings
 
+from website.settings.authentication import resolve_turnstile_keys
+from website.settings.base import _mask
 from website.settings.caching import (
     build_caches,
+    detect_cloud_run,
     detect_test_run,
     validate_cloud_run_cache_backend,
 )
@@ -25,6 +28,31 @@ from website.settings.caching import (
 
 class CacheBackendSelectionTest(SimpleTestCase):
     """環境フラグからdefault cacheを決定的に選択する."""
+
+    def test_detect_cloud_run_recognizes_service_and_job(self) -> None:
+        self.assertTrue(detect_cloud_run({'K_SERVICE': 'vrc-ta-hub'}))
+        self.assertTrue(detect_cloud_run({'CLOUD_RUN_JOB': 'vrc-ta-hub-migrate'}))
+        self.assertTrue(
+            detect_cloud_run({'K_SERVICE': 'vrc-ta-hub', 'CLOUD_RUN_JOB': 'vrc-ta-hub-migrate'})
+        )
+        self.assertFalse(detect_cloud_run({'K_SERVICE': '   ', 'CLOUD_RUN_JOB': ''}))
+        self.assertFalse(detect_cloud_run({}))
+
+    def test_cloud_run_job_keeps_turnstile_off_debug_test_keys(self) -> None:
+        on_cloud_run = detect_cloud_run({'CLOUD_RUN_JOB': 'vrc-ta-hub-migrate'})
+        site_key, secret_key = resolve_turnstile_keys(
+            '',
+            '',
+            debug=True,
+            use_test_keys=True,
+            on_cloud_run=on_cloud_run,
+        )
+        self.assertEqual((site_key, secret_key), ('', ''))
+
+    def test_mask_handles_none_and_strings(self) -> None:
+        self.assertEqual(_mask(None), '(unset)')
+        self.assertEqual(_mask('short'), 'short')
+        self.assertEqual(_mask('vrc_ta_hub_prod'), 'vrc_t***')
 
     def test_test_run_is_detected_from_setting_or_manage_command(self) -> None:
         self.assertTrue(detect_test_run(testing=True, argv=['manage.py']))
