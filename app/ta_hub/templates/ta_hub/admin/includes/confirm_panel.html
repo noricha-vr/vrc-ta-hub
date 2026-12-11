@@ -1,5 +1,6 @@
 <div class="confirm-panel{% if tone == 'primary' %} confirm-panel--primary{% endif %}" id="{{ panel_id }}"{% if not open %} hidden{% endif %} tabindex="-1" role="region" aria-label="{{ label }}">
     <p>{{ message }}</p>
+    {% if details_template %}{% include details_template %}{% endif %}
     <form method="post" action="{{ action_url }}">
         {% csrf_token %}
         {% if fields_template %}{% include fields_template %}{% endif %}
