@@ -258,6 +258,29 @@ class GuideViewsTest(TestCase):
         self.assertContains(response, "使い方ガイド")
         self.assertIn("nav_items", response.context)
 
+    def test_guide_links_to_api_documentation_pages(self):
+        """ガイドトップとサイドバーから API ドキュメント各ページへ辿れ、リンク先が 200 を返すこと"""
+        expected_urls = [reverse("api-guide"), reverse("swagger-ui"), reverse("redoc")]
+
+        index_response = self.client.get(reverse("guide:index"))
+        self.assertEqual(index_response.status_code, 200)
+        index_soup = BeautifulSoup(index_response.content, "html.parser")
+        self.assertIn("開発者向け", [h.get_text(strip=True) for h in index_soup.select(".card-title")])
+        sidebar_hrefs = [a["href"] for a in index_soup.select("#guideSidebarNav a")]
+        content_hrefs = [a["href"] for a in index_soup.select(".guide-content a")]
+        for url in expected_urls:
+            self.assertIn(url, sidebar_hrefs)
+            self.assertIn(url, content_hrefs)
+            self.assertEqual(self.client.get(url).status_code, 200)
+
+        page_response = self.client.get(reverse("guide:page", kwargs={"path": "index"}))
+        self.assertEqual(page_response.status_code, 200)
+        page_sidebar_hrefs = [
+            a["href"] for a in BeautifulSoup(page_response.content, "html.parser").select("#guideSidebarNav a")
+        ]
+        for url in expected_urls:
+            self.assertIn(url, page_sidebar_hrefs)
+
     def test_guide_index_lists_single_pages_as_links_and_sections_as_cards(self):
         """子ページの無い項目は 1 行のリンク、節はカード（見出しは h3）で出ること"""
         response = self.client.get(reverse("guide:index"))

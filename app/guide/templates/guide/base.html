@@ -372,6 +372,10 @@
                             </a>
                         {% endif %}
                     {% endfor %}
+                    <div class="guide-nav-section">開発者向け</div>
+                    <a href="{% url 'api-guide' %}" class="guide-nav-item guide-nav-child">APIドキュメント</a>
+                    <a href="{% url 'swagger-ui' %}" class="guide-nav-item guide-nav-child">Swagger UI</a>
+                    <a href="{% url 'redoc' %}" class="guide-nav-item guide-nav-child">ReDoc</a>
                 </nav>
             </div>
         </div>

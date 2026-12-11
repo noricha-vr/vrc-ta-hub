@@ -87,5 +87,29 @@
             </div>
         </div>
     {% endfor %}
+    <div class="col-md-6 mb-4">
+        <div class="card h-100 shadow-hover">
+            <div class="card-body">
+                <h3 class="h5 card-title fw-bold">開発者向け</h3>
+                <ul class="list-unstyled mb-0">
+                    <li class="mb-2">
+                        <a href="{% url 'api-guide' %}" class="text-decoration-none">
+                            <i class="bi bi-chevron-right me-1 text-muted"></i>APIドキュメント
+                        </a>
+                    </li>
+                    <li class="mb-2">
+                        <a href="{% url 'swagger-ui' %}" class="text-decoration-none">
+                            <i class="bi bi-chevron-right me-1 text-muted"></i>Swagger UI（API仕様書）
+                        </a>
+                    </li>
+                    <li class="mb-2">
+                        <a href="{% url 'redoc' %}" class="text-decoration-none">
+                            <i class="bi bi-chevron-right me-1 text-muted"></i>ReDoc（API仕様閲覧）
+                        </a>
+                    </li>
+                </ul>
+            </div>
+        </div>
+    </div>
 </div>
 {% endblock %}
