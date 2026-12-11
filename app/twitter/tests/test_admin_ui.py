@@ -21,7 +21,7 @@ class TwitterAdminUITest(TwitterAccessControlTestBase):
         self.personal = make_discord_linked_user(
             user_name='ui_personal', email='personal@example.com',
         )
-        make_event_detail(self.event, applicant=self.personal)
+        make_event_detail(self.event, applicant=self.personal, status='pending')
         self.community.notification_webhook_url = 'https://discord.com/api/webhooks/000/DUMMY-PRIVATE'
         self.community.save(update_fields=['notification_webhook_url'])
         self.queue.generation_token = 'private-generation-token-for-ui-test'

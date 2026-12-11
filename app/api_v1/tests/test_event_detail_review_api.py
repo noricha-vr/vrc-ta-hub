@@ -51,7 +51,7 @@ class EventDetailReviewAPITest(TestCase):
         self.addCleanup(cache.clear)
         self.client = APIClient()
         self.client.credentials(HTTP_X_API_KEY=self.raw_key)
-        self.detail = make_event_detail(self.event, source='discord_bot')
+        self.detail = make_event_detail(self.event, status='pending', source='discord_bot')
         self.url = reverse('event-detail-api-review', kwargs={'pk': self.detail.pk})
         self.notify_patch = patch('event.notifications.notify_applicant_of_result')
         self.notify = self.notify_patch.start()
@@ -216,7 +216,7 @@ class EventDetailReviewAPITest(TestCase):
 
         for decision in ('approved', 'rejected'):
             with self.subTest(decision=decision):
-                self.detail = make_event_detail(self.event)
+                self.detail = make_event_detail(self.event, status='pending')
                 self.url = reverse('event-detail-api-review', args=[self.detail.pk])
                 with patch('api_v1.views.get_object_or_404', side_effect=deleted_after_read):
                     self.assertEqual(self._post(decision).status_code, 404)
@@ -233,7 +233,7 @@ class EventDetailReviewAPITest(TestCase):
         for offset, decision in enumerate(('approved', 'rejected'), start=30):
             with self.subTest(decision=decision):
                 self.event = make_event(self.community, event_date=date.today() + timedelta(days=offset))
-                self.detail = make_event_detail(self.event)
+                self.detail = make_event_detail(self.event, status='pending')
                 self.url = reverse('event-detail-api-review', args=[self.detail.pk])
                 with patch('api_v1.views.get_object_or_404', side_effect=event_deleted_after_read):
                     self.assertEqual(self._post(decision).status_code, 404)
@@ -259,7 +259,7 @@ class EventDetailReviewAPITest(TestCase):
         self.detail.refresh_from_db()
         self.assertEqual(self.detail.status, 'approved')
 
-        pending = make_event_detail(self.event)
+        pending = make_event_detail(self.event, status='pending')
         self.url = reverse('event-detail-api-review', args=[pending.pk])
         with patch('api_v1.views.review_application', side_effect=deadlock):
             response = self._post('rejected')
@@ -321,7 +321,7 @@ class EventDetailReviewAPITest(TestCase):
         self.client.force_login(self.owner)
         for endpoint in ('lt_application_approve', 'lt_application_reject', 'lt_application_review'):
             with self.subTest(endpoint=endpoint):
-                detail = make_event_detail(self.event)
+                detail = make_event_detail(self.event, status='pending')
                 self.url = reverse('event-detail-api-review', kwargs={'pk': detail.pk})
                 self.notify.reset_mock()
                 data = {
@@ -426,7 +426,7 @@ class EventDetailReviewConcurrencyTest(TransactionTestCase):
         owner = make_discord_linked_user(
             user_name='concurrent_owner', email='concurrent_owner@example.com', discord_uid='123456789012345678',
         )
-        detail = make_event_detail(make_event(make_community(owner=owner)))
+        detail = make_event_detail(make_event(make_community(owner=owner)), status='pending')
         _, raw_key = APIKey.create_with_raw_key(user=admin, name='同時審査')
         url = reverse('event-detail-api-review', args=[detail.pk])
         barrier = Barrier(2)
