@@ -86,7 +86,7 @@ class IndexView(TemplateView):
                     'vket_end_date': collaboration.period_end,
                 })
         except OperationalError as exc:
-            # トップページはRDS瞬断でも静的導線を返し続ける（公開導線だけは維持する判断）。
+            # トップページはDB瞬断でも静的導線を返し続ける（公開導線だけは維持する判断）。
             # 既知の縮退経路なので error_reporting の例外通知対象にしない。
             logger.warning(
                 "IndexView degraded gracefully because the database was unavailable: %s",

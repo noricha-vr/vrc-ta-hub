@@ -30,6 +30,10 @@ assert_file_not_contains() {
 # 変数定義の見た目ではなく、ターゲット実行時に何が起きるかが振る舞い。
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
+mkdir "$TMP_DIR/bin"
+printf '#!/bin/sh\ntouch "%s"\nexit 1\n' "$TMP_DIR/gcloud-called" > "$TMP_DIR/bin/gcloud"
+chmod +x "$TMP_DIR/bin/gcloud"
+export PATH="$TMP_DIR/bin:$PATH"
 
 expand_target() {
   local target="$1"
@@ -55,19 +59,21 @@ assert_expansion_not_contains() {
   fi
 }
 
-# --- 本番DBターゲットはdotenvを直接読み、Compose の db 経由で叩く ---
-
+# 本番 DB は既定で Secret Manager を使い、dotenv も選べる。
 for target in db-backup db-pull db-push; do
-  assert_expansion_contains "$target" 'python3 scripts/production_db_env.py ".env.production.local" --'
-  assert_expansion_not_contains "$target" "op run"
-  # ホストの MariaDB クライアントは本番 MySQL 8 の認証プラグインに非対応
-  assert_expansion_contains "$target" 'docker compose exec -T -e MYSQL_PWD db'
-  # 値付き -e は docker CLI の argv に本番パスワードを平文で載せる（ps から読める）
-  assert_expansion_not_contains "$target" '-e MYSQL_PWD="$DB_PASSWORD"'
-  # ファイルの欠落・不正はDB操作前に検知する
-  assert_expansion_contains "$target" 'production_db_env.py ".env.production.local" --check'
-  assert_expansion_not_contains "$target" "command -v op"
+  assert_expansion_contains "$target" 'production_db_env.py --source secret-manager'
+  assert_expansion_contains "$target" 'scripts/prod_mysql_exec.sh'
+  assert_expansion_contains "$target" '--check'
+  assert_expansion_not_contains "$target" 'op run'
+  make -C "$REPO_ROOT" -n "$target" PROD_DB_SOURCE=dotenv LOCAL_DB_NAME=test_db LOCAL_DB_USER=test_user LOCAL_DB_AUTH=test_password > "$TMP_DIR/dotenv" 2>/dev/null || fail "dotenv expansion failed"
+  grep -Fq 'production_db_env.py ".env.production.local" --check' "$TMP_DIR/dotenv" || fail "dotenv check missing"
 done
+assert_file_contains "$REPO_ROOT/scripts/prod_mysql_exec.sh" '-e MYSQL_PWD '
+assert_file_contains "$REPO_ROOT/scripts/prod_mysql_exec.sh" 'env -i '
+assert_file_contains "$REPO_ROOT/scripts/prod_mysql_exec.sh" '--context default'
+assert_file_contains "$REPO_ROOT/scripts/prod_mysql_exec.sh" '--no-defaults --protocol=TCP'
+assert_file_not_contains "$MAKEFILE" '$(shell gcloud'
+[[ ! -e "$TMP_DIR/gcloud-called" ]] || fail "make -n invoked gcloud"
 
 # 本番DBを DROP する前に識別子検証とバックアップ健全性チェックを通す
 assert_expansion_contains db-push "gunzip -t"
@@ -84,9 +90,10 @@ done
 # ローカルへ流し込むため GTID を落とす
 assert_expansion_contains db-pull "--set-gtid-purged=OFF"
 
-# 本番接続で SSL を無効化しない（RDS は SSL 接続を受け付ける）
+# 本番接続で SSL を無効化しない（Cloud SQL）
 assert_expansion_not_contains db-pull "--skip-ssl"
 assert_expansion_not_contains db-backup "--skip-ssl"
+assert_expansion_not_contains db-push "--skip-ssl"
 
 # 生値の先読み（op:// がそのまま渡る原因）が残っていないこと
 for var in DB_HOST DB_USER DB_PASSWORD DB_NAME; do

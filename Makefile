@@ -62,22 +62,27 @@ DB_PULL_VERIFY_MIN_ROWS  ?= 1
 
 PROD_ENV_FILE ?= .env.production.local
 
-# 本番 dump は RDS(MySQL 8) 向け。SSL を無効化する指定は付けない（RDS は SSL 接続を受け付ける）。
+# 本番 dump は Cloud SQL (MySQL 8) 向け。SSL を無効化しない。
 # --set-gtid-purged=OFF は GTID を持たない Compose DB へ流し込むために必須。
 PROD_DUMP_OPTS := --single-transaction --routines --triggers --no-tablespaces --set-gtid-purged=OFF
+PROD_DB_SOURCE ?= secret-manager
+PROD_GCP_PROJECT ?= vrc-ta-hub
+PROD_DB_NAME ?= vrc_ta_hub
+PROD_GCLOUD_CONFIGURATION ?=
+PROD_SQL_GCLOUD_CONFIGURATION ?=
 
-# Git 管理外の .env.production.local から DB 変数だけを直接読み込む。
-# 値はシェル評価せず、子プロセスの環境へ渡す。
-# また本番 MySQL 8 の認証プラグインにホストの MariaDB クライアントは非対応なため、
-# 本番への mysqldump / mysql は Compose の db サービス（MySQL 8 正規クライアント）経由で叩く。
-PROD_DB_RUN = python3 scripts/production_db_env.py "$(PROD_ENV_FILE)" --
-# 値なしの `-e MYSQL_PWD` は呼び出し元プロセスの環境から引き継ぐ。
-# `-e MYSQL_PWD=<値>` にすると docker CLI の argv に本番パスワードが平文で乗り、
-# 実行中は同一ホストの ps から読める（CLI のログマスクは argv に効かない）。
-PROD_MYSQL_EXEC := MYSQL_PWD="$$DB_PASSWORD" docker compose exec -T -e MYSQL_PWD
+ifeq ($(PROD_DB_SOURCE),secret-manager)
+PROD_DB_ENV = python3 scripts/production_db_env.py --source secret-manager --project "$(PROD_GCP_PROJECT)" --db-name "$(PROD_DB_NAME)" $(if $(PROD_GCLOUD_CONFIGURATION),--gcloud-configuration "$(PROD_GCLOUD_CONFIGURATION)") $(if $(PROD_SQL_GCLOUD_CONFIGURATION),--sql-gcloud-configuration "$(PROD_SQL_GCLOUD_CONFIGURATION)")
+else ifeq ($(PROD_DB_SOURCE),dotenv)
+PROD_DB_ENV = python3 scripts/production_db_env.py "$(PROD_ENV_FILE)"
+else
+$(error Unsupported PROD_DB_SOURCE)
+endif
+PROD_DB_RUN = $(PROD_DB_ENV) --
+PROD_MYSQL_EXEC = scripts/prod_mysql_exec.sh
 
 define require_prod_env
-	@python3 scripts/production_db_env.py "$(PROD_ENV_FILE)" --check
+	@$(PROD_DB_ENV) --check
 endef
 
 # DROP/CREATE DATABASE に埋め込む前に識別子を検証する（scripts/db_pull_restore.sh と同基準）。
@@ -99,27 +104,27 @@ endef
 db-backup: ## 本番DBバックアップ → $(DUMPS_DIR)
 	$(require_prod_env)
 	@install -d -m 700 "$(HOME)/backups" "$(DUMPS_DIR)"
-	@$(PROD_DB_RUN) sh -c '\
-		echo "Backing up production DB ($$DB_NAME)..."; \
-		$(PROD_MYSQL_EXEC) $(COMPOSE_DB_SERVICE) mysqldump -h "$$DB_HOST" -u "$$DB_USER" $(PROD_DUMP_OPTS) "$$DB_NAME"' \
-		| gzip > "$(DUMPS_DIR)/production_$(DATE).sql.gz"
+	@(umask 077; $(PROD_DB_RUN) sh -c '\
+		echo "Backing up production DB ($$DB_NAME)..." >&2; \
+		$(PROD_MYSQL_EXEC) mysqldump $(PROD_DUMP_OPTS) "$$DB_NAME"' \
+		| gzip > "$(DUMPS_DIR)/production_$(DATE).sql.gz")
 	$(call assert_dump_is_usable,$(DUMPS_DIR)/production_$(DATE).sql.gz)
 	@echo "Done: $(DUMPS_DIR)/production_$(DATE).sql.gz"
 
 db-backup-local: ## ローカルDBバックアップ → $(DUMPS_DIR)
 	@install -d -m 700 "$(HOME)/backups" "$(DUMPS_DIR)"
 	@echo "Backing up Docker Compose local DB ($(LOCAL_DB_NAME))..."
-	@docker compose exec -T -e MYSQL_PWD="$(LOCAL_DB_AUTH)" db mysqldump -u "$(LOCAL_DB_USER)" --single-transaction --routines --triggers --no-tablespaces "$(LOCAL_DB_NAME)" \
-		| gzip > "$(DUMPS_DIR)/local_$(DATE).sql.gz"
+	@(umask 077; docker compose exec -T -e MYSQL_PWD="$(LOCAL_DB_AUTH)" db mysqldump -u "$(LOCAL_DB_USER)" --single-transaction --routines --triggers --no-tablespaces "$(LOCAL_DB_NAME)" \
+		| gzip > "$(DUMPS_DIR)/local_$(DATE).sql.gz")
 	@echo "Done: $(DUMPS_DIR)/local_$(DATE).sql.gz"
 
 db-pull: ## 本番DB → ローカルDB
 	$(require_prod_env)
 	@install -d -m 700 "$(HOME)/backups" "$(DUMPS_DIR)"
-	@$(PROD_DB_RUN) sh -c '\
-		echo "Dumping production DB ($$DB_NAME)..."; \
-		$(PROD_MYSQL_EXEC) $(COMPOSE_DB_SERVICE) mysqldump -h "$$DB_HOST" -u "$$DB_USER" $(PROD_DUMP_OPTS) "$$DB_NAME"' \
-		| gzip > "$(DUMPS_DIR)/production.sql.gz"
+	@(umask 077; $(PROD_DB_RUN) sh -c '\
+		echo "Dumping production DB ($$DB_NAME)..." >&2; \
+		$(PROD_MYSQL_EXEC) mysqldump $(PROD_DUMP_OPTS) "$$DB_NAME"' \
+		| gzip > "$(DUMPS_DIR)/production.sql.gz")
 	$(call assert_dump_is_usable,$(DUMPS_DIR)/production.sql.gz)
 	@echo "Restoring to Docker Compose DB service ($(COMPOSE_DB_SERVICE))..."
 	@APP_SERVICE="$(COMPOSE_APP_SERVICE)" \
@@ -139,25 +144,26 @@ db-push: ## ローカルDB → 本番DB（確認プロンプト + 自動backup�
 	@echo "WARNING: This will OVERWRITE the production database with local data."
 	@install -d -m 700 "$(HOME)/backups" "$(DUMPS_DIR)"
 	@echo "Dumping Docker Compose local DB ($(LOCAL_DB_NAME))..."
-	@docker compose exec -T -e MYSQL_PWD="$(LOCAL_DB_AUTH)" db mysqldump -u "$(LOCAL_DB_USER)" --single-transaction --routines --triggers --no-tablespaces "$(LOCAL_DB_NAME)" \
-		| gzip > "$(DUMPS_DIR)/local.sql.gz"
+	@(umask 077; docker compose exec -T -e MYSQL_PWD="$(LOCAL_DB_AUTH)" db mysqldump -u "$(LOCAL_DB_USER)" --single-transaction --routines --triggers --no-tablespaces "$(LOCAL_DB_NAME)" \
+		| gzip > "$(DUMPS_DIR)/local.sql.gz")
 	$(call assert_dump_is_usable,$(DUMPS_DIR)/local.sql.gz)
 	@$(PROD_DB_RUN) bash -e -o pipefail -c '\
+		umask 077; \
 		$(assert_prod_db_name_is_identifier); \
 		printf "Type the production DB name (%s) to continue: " "$$DB_NAME"; \
 		read confirm </dev/tty; \
 		[ "$$confirm" = "$$DB_NAME" ] || { echo "Aborted."; exit 1; }; \
 		echo "Auto-backup: production DB..."; \
 		BACKUP="$(DUMPS_DIR)/production_before_push_$(DATE).sql.gz"; \
-		$(PROD_MYSQL_EXEC) $(COMPOSE_DB_SERVICE) mysqldump -h "$$DB_HOST" -u "$$DB_USER" $(PROD_DUMP_OPTS) "$$DB_NAME" \
+		$(PROD_MYSQL_EXEC) mysqldump $(PROD_DUMP_OPTS) "$$DB_NAME" \
 			| gzip > "$$BACKUP"; \
 		gunzip -t "$$BACKUP" || { echo "ERROR: backup is corrupt. Aborting before DROP." >&2; exit 1; }; \
 		gunzip -c "$$BACKUP" | grep -q "CREATE TABLE" || \
 			{ echo "ERROR: backup has no table definitions. Aborting before DROP." >&2; exit 1; }; \
 		echo "Saved: $$BACKUP"; \
 		echo "Restoring to production DB ($$DB_NAME)..."; \
-		$(PROD_MYSQL_EXEC) $(COMPOSE_DB_SERVICE) mysql -h "$$DB_HOST" -u "$$DB_USER" \
+		$(PROD_MYSQL_EXEC) mysql \
 			-e "DROP DATABASE IF EXISTS \`$$DB_NAME\`; CREATE DATABASE \`$$DB_NAME\`;"; \
 		gunzip -c "$(DUMPS_DIR)/local.sql.gz" \
-			| $(PROD_MYSQL_EXEC) $(COMPOSE_DB_SERVICE) mysql -h "$$DB_HOST" -u "$$DB_USER" "$$DB_NAME"'
+			| $(PROD_MYSQL_EXEC) mysql "$$DB_NAME"'
 	@echo "Done: $(LOCAL_DB_NAME) → production"

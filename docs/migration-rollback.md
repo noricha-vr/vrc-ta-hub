@@ -6,7 +6,7 @@ Django migration を本番・staging・開発環境で巻き戻すための手�
 
 - 本番反映直後にバグや性能劣化が発覚した場合、**先にスキーマを戻す**ことで影響範囲を最小化できる
 - migration の中には rollback できないもの（DROP TABLE / `noop` reverse）があり、**事前に判別**しておかないと「戻せると思っていたが戻せない」という最悪パターンに陥る
-- AWS RDS（本番）/ MySQL（ローカル）の双方で同じ判断基準を共有しておくと、障害対応時の意思決定が速くなる
+- Cloud SQL（本番）/ MySQL（ローカル）の双方で同じ判断基準を共有しておくと、障害対応時の意思決定が速くなる
 
 ## 基本コマンド
 
@@ -91,37 +91,43 @@ operations = [
 
 ## 実例 3: 本番 (Cloud Run) での rollback
 
-vrc-ta-hub の本番は Cloud Run + Cloud SQL（AWS RDS の MySQL は別系統）。rollback の選択肢は 2 通り。
+vrc-ta-hub の本番は Cloud Run + Cloud SQL。rollback の選択肢は 2 通り。
 
-### 方式 A: Cloud SQL Proxy 経由でローカルから実行
+### 方式 A（推奨）: Cloud Run Job（`scripts/run_manage_command.sh`）で実行
+
+本番と同じイメージ・Secret Manager の環境変数・migration 用 DB ユーザーで実行できるため、通常はこちらを使う。
 
 ```bash
-# 1) Cloud SQL Proxy を起動（別ターミナル）
-cloud-sql-proxy <PROJECT>:asia-northeast1:<INSTANCE>
+# 1) 計画を確認（読み取り専用）
+bash scripts/run_manage_command.sh migrate community 0020 --plan
 
-# 2) ローカルの .env.production.local を読み込んだ状態で migrate
-docker compose --env-file .env.production.local exec vrc-ta-hub \
-  python manage.py migrate community 0020 --plan
-
-# 3) プランを確認して問題なければ本番に適用
-docker compose --env-file .env.production.local exec vrc-ta-hub \
-  python manage.py migrate community 0020
+# 2) 計画を確認してから本番へ適用（不可逆操作は事前に承認を取る）
+bash scripts/run_manage_command.sh migrate community 0020
 ```
 
-- `.env.production.local` は Git 管理外。本番 DB の認証情報を持っている人だけが実行できる
+- `scripts/run_manage_command.sh` は `vrc-ta-hub-migrate` Job の引数を一時差し替えし、実行後に元の引数へ自動で戻す
 - 必ず `--plan` を 1 回挟む。本番でいきなり実行しない
 
-### 方式 B: gcloud run jobs で実行
+### 方式 B: Cloud SQL Proxy 経由でローカルの Docker コンテナから実行
+
+Cloud Run Job を使わず手元から確認・実行したい場合は、`cloud-sql-proxy` で Cloud SQL へ接続し、アプリコンテナ自身の環境変数（API キー等のアプリ設定）を維持したまま DB 接続先だけを上書きする。
 
 ```bash
-# Cloud Run Job として migrate を実行
-gcloud run jobs execute vrc-ta-hub-migrate \
-  --region=asia-northeast1 \
-  --args="migrate,community,0020"
+# 1) 別ターミナルで Cloud SQL Proxy を起動（127.0.0.1 のポート 3306 で待ち受け）
+cloud-sql-proxy <PROJECT>:asia-northeast1:<INSTANCE> --address=127.0.0.1 --port=3306
+
+# 2) migration 権限のある DB 資格情報を環境変数で渡して --plan を確認
+docker compose exec -T \
+  -e DB_HOST=host.docker.internal \
+  -e DB_NAME=vrc_ta_hub \
+  -e DB_USER \
+  -e DB_PASSWORD \
+  vrc-ta-hub python manage.py migrate community 0020 --plan
 ```
 
-- CI/CD パイプラインに組み込みやすいが、ジョブ実行ログから rollback の成否を確認する必要がある
-- 緊急時は方式 A の方が手数が少なく早い
+- Secret Manager のアプリ用ユーザーには DDL 権限がない場合があるため、rollback 実行時は migration 用ユーザーの資格情報を使う
+- DB パスワードは `-e DB_PASSWORD=<値>` のように引数へ直書きせず、値なしの `-e DB_PASSWORD` で親環境から引き継ぐ
+- ローカルからの本番バックアップ取得は `make db-backup`（Secret Manager + `cloud-sql-proxy` 既定）を使う
 
 ### user_account 0015 の適用前監査
 
