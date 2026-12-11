@@ -81,7 +81,7 @@ resolve_immutable_image() {
   latest_created="$(describe_service 'value(status.latestCreatedRevisionName)')" \
     || die "Could not read latestCreatedRevisionName from Cloud Run service $SERVICE_NAME."
   if [[ -z "$latest_ready" || -z "$latest_created" || "$latest_created" != "$latest_ready" ]]; then
-    die "Latest created revision (${latest_created:-<none>}) does not match latest ready revision (${latest_ready:-<none>}) on $SERVICE_NAME. Wait for the new revision to become ready or pass IMAGE=<repo>@sha256:<digest> explicitly."
+    die "Latest created revision (${latest_created:-<none>}) does not match latest ready revision (${latest_ready:-<none>}) on $SERVICE_NAME. Wait for the new build to become ready before retrying; an older image could omit pending migrations."
   fi
 
   raw_digest="$(
@@ -137,8 +137,9 @@ SERVICE_ACCOUNT="$(describe_service 'value(spec.template.spec.serviceAccountName
 ENV_VARS_FILE="$(mktemp)"
 SERVICE_ENV_FILE="$(mktemp)"
 JOB_ENV_FILE="$(mktemp)"
-trap 'rm -f "$ENV_VARS_FILE" "$SERVICE_ENV_FILE" "$JOB_ENV_FILE"' EXIT
-chmod 600 "$ENV_VARS_FILE" "$SERVICE_ENV_FILE" "$JOB_ENV_FILE"
+REMOVE_SECRETS_FILE="$(mktemp)"
+trap 'rm -f "$ENV_VARS_FILE" "$SERVICE_ENV_FILE" "$JOB_ENV_FILE" "$REMOVE_SECRETS_FILE"' EXIT
+chmod 600 "$ENV_VARS_FILE" "$SERVICE_ENV_FILE" "$JOB_ENV_FILE" "$REMOVE_SECRETS_FILE"
 
 describe_service 'json(spec.template.spec.containers[0].env)' > "$SERVICE_ENV_FILE" \
   || die "Could not read env from Cloud Run service $SERVICE_NAME."
@@ -154,7 +155,7 @@ fi
 # secret 参照は値を含まないので "ENV=SECRET:VERSION" の文字列として stdout へ出す。
 SET_SECRETS="$(
   ENV_VARS_FILE="$ENV_VARS_FILE" SERVICE_ENV_FILE="$SERVICE_ENV_FILE" \
-    JOB_ENV_FILE="$JOB_ENV_FILE" ACTION="$ACTION" KEEP_JOB_ENV="$KEEP_JOB_ENV" python3 - <<'PY'
+    JOB_ENV_FILE="$JOB_ENV_FILE" REMOVE_SECRETS_FILE="$REMOVE_SECRETS_FILE" ACTION="$ACTION" KEEP_JOB_ENV="$KEEP_JOB_ENV" python3 - <<'PY'
 import json
 import os
 import sys
@@ -165,7 +166,8 @@ containers = doc.get("spec", {}).get("template", {}).get("spec", {}).get("contai
 env = (containers[0].get("env") if containers else None) or []
 
 keep = os.environ["KEEP_JOB_ENV"].split()
-if os.environ["ACTION"] == "update" and keep:
+job_env = []
+if os.environ["ACTION"] == "update":
     with open(os.environ["JOB_ENV_FILE"], encoding="utf-8") as src:
         job = json.load(src) or {}
     containers = (
@@ -173,6 +175,7 @@ if os.environ["ACTION"] == "update" and keep:
         .get("template", {}).get("spec", {}).get("containers", [])
     )
     job_env = (containers[0].get("env") if containers else None) or []
+if os.environ["ACTION"] == "update" and keep:
     # サービス側の同名項目は除き、Job にある項目だけを元の形で残す。
     env = [entry for entry in env if entry["name"] not in keep]
     kept = [entry for entry in job_env if entry["name"] in keep]
@@ -183,6 +186,7 @@ if os.environ["ACTION"] == "update" and keep:
         print("Kept from job: " + " ".join(names), file=sys.stderr)
 
 plain = []
+plain_names = set()
 secrets = []
 for entry in env:
     name = entry["name"]
@@ -193,6 +197,11 @@ for entry in env:
         # gcloud の env-vars-file は YAML。値の解釈ゆれを避けるため JSON 文字列としてクォートする
         # （JSON は YAML 1.2 のサブセットなので安全に読める）。
         plain.append("{}: {}".format(json.dumps(name), json.dumps(entry["value"])))
+        plain_names.add(name)
+
+old_secrets = {entry["name"] for entry in job_env if (entry.get("valueFrom") or {}).get("secretKeyRef")}
+with open(os.environ["REMOVE_SECRETS_FILE"], "w", encoding="utf-8") as f:
+    f.write(",".join(sorted(old_secrets & plain_names)))
 
 # 平文が無い時は空のままにする（空の env-vars-file は gcloud が受け付けない）。
 with open(os.environ["ENV_VARS_FILE"], "w", encoding="utf-8") as f:
@@ -233,6 +242,11 @@ if [[ -n "$SERVICE_ACCOUNT" ]]; then
 fi
 
 printf '%s Cloud Run Job %s (image: %s)\n' "$ACTION" "$JOB_NAME" "$IMAGE"
+REMOVE_SECRETS="$(cat "$REMOVE_SECRETS_FILE")"
+if [[ "$ACTION" == "update" && -n "$REMOVE_SECRETS" ]]; then
+  gcloud run jobs update "$JOB_NAME" --project="$PROJECT_ID" --region="$REGION" \
+    --remove-secrets="$REMOVE_SECRETS"
+fi
 gcloud "${GCLOUD_ARGS[@]}"
 
 printf 'Done. Execute with: gcloud run jobs execute %s --region=%s --project=%s --wait\n' \

@@ -40,6 +40,8 @@ case "$*" in
     ;;
   'run jobs update '*|'run jobs create '*)
     printf '%s\n' "$@" > "$MOCK_DIR/args"
+    if [[ " $* " == *' --remove-secrets='* && "${MOCK_FAIL_REMOVE:-0}" == 1 ]]; then exit 1; fi
+    if [[ " $* " == *' --env-vars-file='* && "${MOCK_FAIL_FINAL:-0}" == 1 ]]; then exit 1; fi
     for arg in "$@"; do
       if [[ "$arg" == --env-vars-file=* ]]; then
         # 本物の gcloud は空の env-vars-file を「map-like data でない」として拒否する。
@@ -47,6 +49,43 @@ case "$*" in
         cp "${arg#--env-vars-file=}" "$MOCK_DIR/env"
       fi
     done
+    python3 - "$@" <<'PY'
+import json
+import os
+import sys
+from pathlib import Path
+
+root = Path(os.environ["MOCK_DIR"])
+args = sys.argv[1:]
+job = json.loads((root / "job.json").read_text())
+container = job["spec"]["template"]["spec"]["template"]["spec"]["containers"][0]
+env = container.get("env", []) if args[2] == "update" else []
+options = dict(arg[2:].split("=", 1) for arg in args if arg.startswith("--") and "=" in arg)
+removed = set(options.get("remove-secrets", "").split(","))
+env = [e for e in env if not ((e.get("valueFrom") or {}).get("secretKeyRef") and
+       (e["name"] in removed or "--clear-secrets" in args))]
+if "env-vars-file" in options:
+    plain = {}
+    for line in Path(options["env-vars-file"]).read_text().splitlines():
+        name, value = line.split(": ", 1)
+        plain[json.loads(name)] = json.loads(value)
+    if any(e["name"] in plain and (e.get("valueFrom") or {}).get("secretKeyRef") for e in env):
+        print("ConfigurationError: secret conflicts with plain environment variable", file=sys.stderr)
+        sys.exit(1)
+    env = [e for e in env if "value" not in e and e["name"] not in plain]
+    env.extend({"name": name, "value": value} for name, value in plain.items())
+elif "--clear-env-vars" in args:
+    env = [e for e in env if "value" not in e]
+if "set-secrets" in options:
+    env = [e for e in env if not (e.get("valueFrom") or {}).get("secretKeyRef")]
+    for item in options["set-secrets"].split(","):
+        name, ref = item.split("=", 1)
+        secret, version = ref.rsplit(":", 1)
+        env = [e for e in env if e["name"] != name]
+        env.append({"name": name, "valueFrom": {"secretKeyRef": {"name": secret, "key": version}}})
+container["env"] = env
+(root / "job.json").write_text(json.dumps(job))
+PY
     ;;
   *) exit 99 ;;
 esac
@@ -105,11 +144,14 @@ elif os.environ["MOCK_CASE"] == "custom":
     service_env[0] = plain("DB_USER", "svc-db-user")
     job_env[0] = secret("DB_USER", "job-db-user-secret", "3")
     job_env[3] = secret("APP_LABEL", "job-label-secret", "5")
+elif os.environ["MOCK_CASE"] == "secret_to_plain":
+    job_env[3] = secret("APP_LABEL", "job-label-secret", "5")
 
 service = {"spec": {"template": {"spec": {"containers": [{"env": service_env}]}}}}
 job = {"spec": {"template": {"spec": {"template": {"spec": {"containers": [{"env": job_env}]}}}}}}
 (root / "service.json").write_text(json.dumps(service), encoding="utf-8")
 (root / "job.json").write_text(json.dumps(job), encoding="utf-8")
+(root / "original-job.json").write_text(json.dumps(job), encoding="utf-8")
 PY
 
   bash "$REPO_ROOT/scripts/create_migrate_job.sh" > "$TMP_DIR/stdout" 2> "$TMP_DIR/stderr"
@@ -124,7 +166,7 @@ args = (root / "args").read_text().splitlines()
 calls = (root / "calls").read_text()
 logs = (root / "stdout").read_text() + (root / "stderr").read_text()
 service = json.loads((root / "service.json").read_text())["spec"]["template"]["spec"]["containers"][0]["env"]
-job = json.loads((root / "job.json").read_text())["spec"]["template"]["spec"]["template"]["spec"]["containers"][0]["env"]
+job = json.loads((root / "original-job.json").read_text())["spec"]["template"]["spec"]["template"]["spec"]["containers"][0]["env"]
 
 expected_image = os.environ.get(
     "EXPECTED_IMAGE",
@@ -169,7 +211,7 @@ elif case == "nosecret":
 else:
     expected_plain["DB_HOST"] = "job-db-host.example.invalid"
     expected_secrets.add("DB_PASSWORD=job-db-password-secret:7")
-    if case == "update":
+    if case in ("update", "secret_to_plain"):
         expected_plain["DB_USER"] = "job-db-user"
         expected_log = "Kept from job: DB_USER DB_PASSWORD DB_HOST"
     else:
@@ -222,6 +264,71 @@ KEEP_JOB_ENV="" run_case disabled
 run_case asymmetric
 run_case nosecret
 KEEP_JOB_ENV="DB_USER APP_LABEL" run_case custom
+if grep -Fq -- '--remove-secrets=' "$TMP_DIR/calls"; then
+  printf 'FAIL: kept secrets must not be removed\n' >&2
+  exit 1
+fi
+run_case secret_to_plain
+python3 - <<'PY'
+import json
+import os
+from pathlib import Path
+root = Path(os.environ["MOCK_DIR"])
+calls = (root / "calls").read_text().splitlines()
+assert calls.count("--remove-secrets=APP_LABEL") == 1
+assert calls.index("--remove-secrets=APP_LABEL") < next(i for i, arg in enumerate(calls) if arg.startswith("--env-vars-file="))
+env = json.loads((root / "job.json").read_text())["spec"]["template"]["spec"]["template"]["spec"]["containers"][0]["env"]
+assert next(e for e in env if e["name"] == "APP_LABEL")["value"] == 'service-label: "test"\nsecond line'
+PY
+# 同じ状態で再実行すると削除段階は不要になり、結果も変わらない。
+cp "$TMP_DIR/job.json" "$TMP_DIR/job-after-first.json"
+: > "$TMP_DIR/calls"
+bash "$REPO_ROOT/scripts/create_migrate_job.sh" > "$TMP_DIR/stdout" 2> "$TMP_DIR/stderr"
+if grep -Fq -- '--remove-secrets=' "$TMP_DIR/calls"; then
+  printf 'FAIL: repeated update removed secrets again\n' >&2
+  exit 1
+fi
+python3 - <<'PY'
+import json
+import os
+from pathlib import Path
+root = Path(os.environ["MOCK_DIR"])
+assert json.loads((root / "job.json").read_text()) == json.loads((root / "job-after-first.json").read_text())
+PY
+printf 'PASS: secret-to-plain update is idempotent\n'
+# 偽 gcloud 自体が事前削除なしの型衝突を拒否することを確認する。
+cp "$TMP_DIR/original-job.json" "$TMP_DIR/job.json"
+printf '"APP_LABEL": "new"\n' > "$TMP_DIR/conflict-env"
+if gcloud run jobs update test-migrate --env-vars-file="$TMP_DIR/conflict-env" --set-secrets=SHARED_SECRET=secret:latest 2> "$TMP_DIR/conflict-error"; then
+  printf 'FAIL: mock accepted a secret-to-plain collision\n' >&2
+  exit 1
+fi
+grep -Fq 'ConfigurationError' "$TMP_DIR/conflict-error"
+cmp -s "$TMP_DIR/job.json" "$TMP_DIR/original-job.json"
+printf 'PASS: mock rejects secret-to-plain collision without changes\n'
+# 各段階で失敗しても停止し、再実行で収束する。
+for failed_stage in remove final; do
+  cp "$TMP_DIR/original-job.json" "$TMP_DIR/job.json"
+  : > "$TMP_DIR/calls"
+  if [[ "$failed_stage" == remove ]]; then fail_var=MOCK_FAIL_REMOVE; else fail_var=MOCK_FAIL_FINAL; fi
+  if env "$fail_var=1" bash "$REPO_ROOT/scripts/create_migrate_job.sh" > "$TMP_DIR/stdout" 2> "$TMP_DIR/stderr"; then
+    printf 'FAIL: expected %s stage to fail\n' "$failed_stage" >&2
+    exit 1
+  fi
+  if [[ "$failed_stage" == remove ]] && grep -Fq -- '--env-vars-file=' "$TMP_DIR/calls"; then
+    printf 'FAIL: final update ran after removal failed\n' >&2
+    exit 1
+  fi
+  bash "$REPO_ROOT/scripts/create_migrate_job.sh" > "$TMP_DIR/stdout" 2> "$TMP_DIR/stderr"
+  python3 - <<'PY'
+import json
+import os
+from pathlib import Path
+root = Path(os.environ["MOCK_DIR"])
+assert json.loads((root / "job.json").read_text()) == json.loads((root / "job-after-first.json").read_text())
+PY
+done
+printf 'PASS: failed updates converge on retry\n'
 # ケース 5: status.imageDigest が bare sha256:... でもリビジョンの image から repo@sha256:... を組み立てる。
 MOCK_IMAGE_DIGEST="sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210" \
   EXPECTED_IMAGE="example.invalid/test/service@sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210" \
@@ -251,6 +358,7 @@ run_fail_case() {
   printf 'PASS: create_migrate_job fail-closed (%s)\n' "$label"
 }
 run_fail_case revision_mismatch MOCK_LATEST_CREATED=test-service-00003 MOCK_LATEST_READY=test-service-00002
+grep -Fq 'Wait for the new build to become ready before retrying; an older image could omit pending migrations.' "$TMP_DIR/stderr"
 run_fail_case mutable_tag_fallback MOCK_IMAGE_DIGEST="" MOCK_REV_IMAGE="example.invalid/test/service:mutable" MOCK_SPEC_IMAGE="example.invalid/test/service@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
 run_fail_case invalid_nonempty_digest MOCK_IMAGE_DIGEST="example.invalid/test/service@sha256:bad" MOCK_REV_IMAGE="example.invalid/test/service@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 run_fail_case explicit_mutable_image IMAGE="example.invalid/test/service:latest"
