@@ -460,6 +460,10 @@ structlog==26.1.0
     # via
     #   -c requirements.txt
     #   -r requirements.in
+tblib==3.2.2
+    # via
+    #   -c requirements.txt
+    #   -r requirements.in
 tenacity==9.1.4
     # via
     #   -c requirements.txt
