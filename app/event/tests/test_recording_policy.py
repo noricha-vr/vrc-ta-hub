@@ -411,9 +411,9 @@ class OrganizerRecordingNotAllowedTest(TestCase):
                 self.assertContains(response, 'で許可すると選べます')
 
     def test_create_saves_forbidden_even_with_submitted_policy(self):
-        for extra in ({}, {'recording_policy': 'public'}, {'recording_policy': 'invalid'}):
+        for index, extra in enumerate(({}, {'recording_policy': 'public'}, {'recording_policy': 'invalid'})):
             with self.subTest(extra=extra):
-                response = self.client.post(self.create_url, self._data(**extra))
+                response = self.client.post(self.create_url, self._data(theme=f'主催者の発表 {index}', **extra))
 
                 self.assertEqual(response.status_code, 302)
                 detail = EventDetail.objects.filter(event=self.event).latest('pk')

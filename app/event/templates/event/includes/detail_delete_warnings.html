@@ -1,0 +1,11 @@
+{% if detail.has_article %}
+<p class="fw-bold text-danger" role="alert">この発表には記事の本文があります</p>
+{% endif %}
+{% if same_theme_details %}
+<p class="mb-1">同じテーマの発表がほかに {{ same_theme_details|length }} 件あります:</p>
+<ul>
+    {% for other in same_theme_details %}
+    <li>{{ other.start_time|time:'H:i' }} 開始・{% if other.has_article %}本文あり{% else %}本文なし{% endif %}{% if other.status == 'draft' %}・公開前{% endif %}</li>
+    {% endfor %}
+</ul>
+{% endif %}
