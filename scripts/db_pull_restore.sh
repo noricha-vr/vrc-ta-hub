@@ -100,7 +100,7 @@ print(cursor.fetchone()[0])"
 }
 
 main() {
-  local dump_path="${1:-dumps/production.sql.gz}"
+  local dump_path="${1:-${DUMPS_DIR:-$HOME/backups/vrc-ta-hub}/production.sql.gz}"
   local app_db_name
   local app_db_host
   local app_db_user

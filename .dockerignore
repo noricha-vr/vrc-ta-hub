@@ -35,6 +35,7 @@ __pycache__/
 
 # ===== バックアップ・ダンプ・一時生成物（イメージに不要） =====
 backup/
+backups/
 dumps/
 r2_bkp/
 artifacts/
