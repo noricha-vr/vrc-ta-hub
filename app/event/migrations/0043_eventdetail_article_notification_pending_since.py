@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('event', '0041_recordingeditorder_reopen_review'),
+        ('event', '0042_alter_eventdetail_status'),
     ]
 
     operations = [
