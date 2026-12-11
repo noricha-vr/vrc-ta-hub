@@ -140,6 +140,7 @@ docs/security_todo.md
 test-results/
 /r2_bkp/
 backup/
+backups/
 dumps/
 .playwright-cli/
 .prrepo/
