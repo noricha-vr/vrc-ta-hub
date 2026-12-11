@@ -44,3 +44,5 @@ types-bleach==6.4.0.20260607
 types-Markdown==3.10.2.20261007
 sentry-sdk[django]==2.73.0
 cryptography==50.0.2
+# Django test --parallel 失敗時に traceback を pickle するため必要
+tblib==3.2.2
