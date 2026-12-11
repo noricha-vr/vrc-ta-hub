@@ -25,7 +25,7 @@ TIMEOUT は短期キャッシュ前提 (5 分)。長期に保持したい用途�
 個別に timeout 引数を渡す方針。
 """
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from os import environ
 
 from django.core.exceptions import ImproperlyConfigured
@@ -113,15 +113,25 @@ def build_caches(
     }
 
 
+def detect_cloud_run(env: Mapping[str, str]) -> bool:
+    """Cloud Run Service (K_SERVICE) または Job (CLOUD_RUN_JOB) 上での実行を判定する。"""
+    return bool(
+        env.get('K_SERVICE', '').strip()
+        or env.get('CLOUD_RUN_JOB', '').strip()
+    )
+
+
 def detect_test_run(*, testing: bool, argv: Sequence[str]) -> bool:
     """環境変数またはDjango test runnerの引数からテスト実行を判定する。"""
     return testing or 'test' in argv
 
 
 REDIS_URL = environ.get('REDIS_URL', '').strip()
-# K_SERVICE は Cloud Run が全revisionへ自動設定する予約済み環境変数。
-# DEBUG の設定漏れに左右されず、DatabaseCache を Cloud Run だけに限定する。
-IS_CLOUD_RUN = bool(environ.get('K_SERVICE', '').strip())
+# K_SERVICE (Cloud Run Service) と CLOUD_RUN_JOB (Cloud Run Job) は
+# プラットフォームが自動設定する予約済み環境変数。
+# Job からの管理コマンド実行でも本番 DatabaseCache に接続し、
+# キャッシュ無効化が LocMemCache へ空振りするのを防ぐ。
+IS_CLOUD_RUN = detect_cloud_run(environ)
 
 # `TESTING=true` はCIや明示実行、`manage.py test` はローカル・composeの
 # 通常実行を捕捉する。base.TESTING は環境変数由来の値なので両方をここで併用する。
