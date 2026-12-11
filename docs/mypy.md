@@ -29,9 +29,10 @@ bash scripts/run_mypy.sh
 ### Docker コンテナ内で実行
 
 `requirements.txt` に mypy + django-stubs を入れているので、コンテナ再ビルド後は
-使い捨てコンテナ内でも実行できる。ソースと `pyproject.toml` は読み取り専用でマウントし、
-キャッシュ出力先を `--cache-dir=/tmp/.mypy_cache` へ逃がす（`:ro` 配下へ `.mypy_cache` を作ろうとすると
-`mypy 2.x` の SQLite metastore が失敗するため）。また `django-stubs` 初期化用に `TESTING=1` とダミー env を渡す。
+使い捨てコンテナ内でも実行できる。`pyproject.toml` は読み取り専用でマウントし、
+キャッシュ出力先を `--cache-dir=/tmp/.mypy_cache` へ逃がす（`app` は Django の `logging_config.py` が
+`/app/logs` を作成するため通常マウントする）。また `django-stubs` 初期化用に `TESTING=1` と
+型チェック専用の固定ダミー env を渡す。
 
 ```bash
 docker compose build vrc-ta-hub

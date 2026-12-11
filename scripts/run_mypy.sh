@@ -3,8 +3,8 @@
 #
 # 目的:
 # - 段階導入中の mypy エラー件数をローカル/CI で簡単に観測できるようにする。
-# - CI 連携時にそのまま流用できる (mypy の型エラー自体は exit code 0 で報告し、
-#   環境不備で mypy が起動できなかった場合だけ非 0 で失敗させる)。
+# - 型エラー（mypy exit 1）自体は warn-only（exit 0）で報告しつつ、
+#   構文エラー・設定不備・プラグイン失敗等の未完走（exit 2 以上）は非 0 で失敗させる。
 #
 # 使い方:
 #   # ローカル（ホストに mypy が無ければ自動で Docker 実行へフォールバック）
@@ -19,30 +19,30 @@
 # 仕様:
 # - 対象は app/event/services/ のみ (段階導入の第一弾)。
 # - 設定は pyproject.toml の [tool.mypy] / [[tool.mypy.overrides]] を参照する。
-# - django-stubs プラグインが Django 設定を初期化するため、未設定の必須 env には
-#   CI (.github/workflows/ci.yml) と同じダミー値を補完する。
+# - django-stubs プラグインが Django 設定を初期化するため、型チェック専用の固定ダミー env のみを渡す
+#   （ホスト側の実認証情報を継承しない）。
 # - 詳細は docs/mypy.md を参照。
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$REPO_ROOT"
 
 DUMMY_ENV=(
-  "SECRET_KEY=${SECRET_KEY:-test-secret-key-for-mypy}"
-  "DEBUG=${DEBUG:-True}"
-  "TESTING=${TESTING:-1}"
-  "ALLOWED_HOSTS=${ALLOWED_HOSTS:-localhost,127.0.0.1}"
-  "CSRF_TRUSTED_ORIGIN=${CSRF_TRUSTED_ORIGIN:-https://localhost}"
-  "GOOGLE_API_KEY=${GOOGLE_API_KEY:-dummy-google-api-key}"
-  "GOOGLE_CALENDAR_ID=${GOOGLE_CALENDAR_ID:-dummy-calendar-id@group.calendar.google.com}"
-  "GEMINI_API_KEY=${GEMINI_API_KEY:-dummy-gemini-api-key}"
-  "OPENAI_API_KEY=${OPENAI_API_KEY:-dummy-openai-api-key}"
-  "OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-dummy-openrouter-api-key}"
-  "X_API_KEY=${X_API_KEY:-dummy-x-api-key}"
-  "X_API_SECRET=${X_API_SECRET:-dummy-x-api-secret}"
-  "X_ACCESS_TOKEN=${X_ACCESS_TOKEN:-dummy-x-access-token}"
-  "X_ACCESS_TOKEN_SECRET=${X_ACCESS_TOKEN_SECRET:-dummy-x-access-token-secret}"
-  "DISCORD_WEBHOOK_URL=${DISCORD_WEBHOOK_URL:-https://discord.invalid/offline-test}"
-  "REQUEST_TOKEN=${REQUEST_TOKEN:-dummy-request-token}"
+  "SECRET_KEY=test-secret-key-for-mypy"
+  "DEBUG=True"
+  "TESTING=1"
+  "ALLOWED_HOSTS=localhost,127.0.0.1"
+  "CSRF_TRUSTED_ORIGIN=https://localhost"
+  "GOOGLE_API_KEY=dummy-google-api-key"
+  "GOOGLE_CALENDAR_ID=dummy-calendar-id@group.calendar.google.com"
+  "GEMINI_API_KEY=dummy-gemini-api-key"
+  "OPENAI_API_KEY=dummy-openai-api-key"
+  "OPENROUTER_API_KEY=dummy-openrouter-api-key"
+  "X_API_KEY=dummy-x-api-key"
+  "X_API_SECRET=dummy-x-api-secret"
+  "X_ACCESS_TOKEN=dummy-x-access-token"
+  "X_ACCESS_TOKEN_SECRET=dummy-x-access-token-secret"
+  "DISCORD_WEBHOOK_URL=https://discord.invalid/offline-test"
+  "REQUEST_TOKEN=dummy-request-token"
 )
 
 resolve_docker_image() {
@@ -51,7 +51,7 @@ resolve_docker_image() {
     return 0
   fi
   local dir_name candidate
-  dir_name="$(basename "$REPO_ROOT" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9_-' '-')"
+  dir_name="$(printf '%s' "$(basename "$REPO_ROOT")" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9_-' '-' | sed 's/^-*//;s/-*$//')"
   for candidate in "${dir_name}-vrc-ta-hub:latest" "vrc-ta-hub-vrc-ta-hub:latest"; do
     if docker image inspect "$candidate" >/dev/null 2>&1; then
       printf '%s\n' "$candidate"
@@ -91,8 +91,9 @@ MYPY_RC=$?
 set -e
 printf '%s\n' "$OUTPUT"
 
-# mypy 本体が型チェックを完走せず環境エラーで落ちた場合は「0件」と誤認させない
-if [[ "$MYPY_RC" -ne 0 ]] && ! printf '%s\n' "$OUTPUT" | grep -qE '(Success: no issues found|Found [0-9]+ error)'; then
+# mypy は型エラーのみなら exit 1、構文エラー・設定不備・プラグイン例外等の未完走は exit 2 以上を返す。
+# exit 2 以上（または exit 1 でも通常集計行が無い場合）は warn-only に丸めず失敗させる。
+if [[ "$MYPY_RC" -ge 2 ]] || { [[ "$MYPY_RC" -eq 1 ]] && ! printf '%s\n' "$OUTPUT" | grep -qE '^Found [0-9]+ error'; }; then
   echo "ERROR: mypy の実行自体が失敗しました (exit=$MYPY_RC)" >&2
   exit "$MYPY_RC"
 fi

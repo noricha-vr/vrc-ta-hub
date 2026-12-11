@@ -31,10 +31,10 @@ docker compose exec vrc-ta-hub python -m tests.offline_manage test
 # 特定のテストを実行
 docker compose exec vrc-ta-hub python -m tests.offline_manage test event.tests.test_generate_blog
 
-# ローカル並列テスト（CI と同じシャード並列を推奨）
+# ローカル並列テスト（CI と同じシャード並列を推奨。全件確認時は 0〜3 をすべて実行）
 # --parallel=4 も tblib 導入済みで失敗トレースバックを表示できるが、
 # OfflineNetworkDiscoverRunner の外向き通信遮断記録は fork 子プロセスから親へ集約されない点に注意
-TEST_SHARD_INDEX=0 TEST_SHARD_TOTAL=4 docker compose exec vrc-ta-hub python -m tests.offline_manage test
+docker compose exec -e TEST_SHARD_INDEX=0 -e TEST_SHARD_TOTAL=4 vrc-ta-hub python -m tests.offline_manage test
 
 # ローカル mypy 実行（ホストに mypy が無ければ自動で Docker 実行へフォールバック）
 bash scripts/run_mypy.sh
