@@ -474,7 +474,7 @@ class EventDetailQuerySet(models.QuerySet):
         return updated
 
 
-class EventDetailManager(models.Manager.from_queryset(EventDetailQuerySet)):
+class EventDetailManager(models.Manager):
     """生存中（soft delete されていない）EventDetail のみを返すマネージャ。
 
     既存コード（views / API / 集計）の ``EventDetail.objects.filter(...)`` の挙動を
@@ -484,6 +484,9 @@ class EventDetailManager(models.Manager.from_queryset(EventDetailQuerySet)):
 
     def get_queryset(self):
         return EventDetailQuerySet(self.model, using=self._db).filter(deleted_at__isnull=True)
+
+    def published(self):
+        return self.get_queryset().published()
 
 
 class EventDetailAllManager(models.Manager):
