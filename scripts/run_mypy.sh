@@ -64,7 +64,7 @@ resolve_docker_image() {
 
 run_mypy() {
   if [[ "${RUN_MYPY_VIA_DOCKER:-0}" != "1" ]] && command -v mypy >/dev/null 2>&1; then
-    (cd "$REPO_ROOT/app" && env "${DUMMY_ENV[@]}" mypy event/services/ --config-file ../pyproject.toml)
+    (cd "$REPO_ROOT/app" && env -i PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" "${DUMMY_ENV[@]}" mypy event/services/ --config-file ../pyproject.toml)
     return $?
   fi
 
