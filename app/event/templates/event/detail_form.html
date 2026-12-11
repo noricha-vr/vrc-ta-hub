@@ -29,6 +29,21 @@
 {% block admin_attention %}
 {% include 'event/includes/slide_fetch_attention.html' %}
 {% if form.datetime_locked %}<div class="admin-attention" role="alert"><i class="fas fa-lock me-1" aria-hidden="true"></i>{{ form.datetime_lock_message }}</div>{% endif %}
+{% if duplicate_details %}
+<section class="action-required" role="alert" aria-labelledby="duplicate-warning-title">
+    <h2 class="h6 fw-bold" id="duplicate-warning-title">この回には同じテーマの発表がもうあります</h2>
+    <ul>
+        {% for detail in duplicate_details %}
+        <li>
+            {{ detail.theme }} / 発表者: {{ detail.speaker }} / {{ detail.start_time|time:'H:i' }} 開始・{% if detail.has_article %}本文あり{% else %}本文なし{% endif %}{% if detail.status == 'draft' %}・公開前{% else %}
+            <a href="{% url 'event:detail_update' detail.pk %}">この発表を編集</a>{% endif %}
+        </li>
+        {% endfor %}
+    </ul>
+    <p>入力内容はまだ保存していません。既存の発表を確認してから作成してください。{% if form.is_multipart %}添付ファイルは再選択してください。{% endif %}</p>
+    <button type="submit" form="detail-form" class="btn btn-primary">それでも新しく作成する</button>
+</section>
+{% endif %}
 {% endblock %}
 {% block admin_content %}
                         <form method="post" id="detail-form" data-admin-dirty
@@ -39,6 +54,7 @@
                               data-has-existing-slide-file="{% if form.instance.article_pdf %}true{% else %}false{% endif %}"
                               data-has-existing-youtube-url="{% if form.instance.youtube_url %}true{% else %}false{% endif %}">
                             {% csrf_token %}
+                            {% if duplicate_details %}<input type="hidden" name="confirm_duplicate" value="1">{% endif %}
                             {# 画面を開いた時点の記事のハッシュなど（保存時に、その後に作られた記事を消さないため） #}
                             {% for hidden in form.hidden_fields %}{{ hidden }}{% endfor %}
 {% include 'ta_hub/admin/includes/form_errors.html' with form=form only %}
@@ -107,7 +123,7 @@
                                     <button type="submit" class="btn btn-primary article-submit-button" data-article-submit-button>
                                         <span class="article-submit-button__content" data-submit-default>
                                             <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>
-                                            保存
+                                            {% if duplicate_details %}それでも新しく作成する{% else %}保存{% endif %}
                                         </span>
                                         <span class="article-submit-button__loading" data-submit-loading hidden>
                                             <span class="article-submit-button__spinner" aria-hidden="true"></span>

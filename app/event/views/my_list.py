@@ -9,6 +9,7 @@ from django.views.generic import ListView
 
 from community.services import activate_community
 from event.models import Event, EventDetail
+from event.services.detail_duplicates import find_same_theme_details
 from event_calendar.calendar_utils import create_calendar_entry_url
 from event_calendar.models import CalendarEntry
 from utils.vrchat_time import get_vrchat_today
@@ -293,6 +294,12 @@ class EventMyList(LoginRequiredMixin, ListView):
             # 各イベントに詳細リストを設定
             for event in events:
                 event.detail_list = event_detail_dict.get(event.id, [])
+                for detail in event.detail_list:
+                    # 確認部品でも、集会まで取得済みの親イベントを使い回す。
+                    detail.event = event
+                    detail.same_theme_details = find_same_theme_details(
+                        detail, candidates=event.detail_list,
+                    )
                 event.pending_count = sum(detail.status == 'pending' for detail in event.detail_list)
         else:
             # イベントが存在しない場合は空のリストを設定

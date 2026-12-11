@@ -16,6 +16,7 @@ from event.services.content_generation_service import (
     save_generated_article,
 )
 from event.models import Event, EventDetail
+from event.services.detail_duplicates import find_same_theme_details
 from event.views.helpers import can_manage_event_detail
 from ta_hub.access_mixins import AuthenticatedForbiddenMixin
 from website.settings import GEMINI_MODEL
@@ -106,7 +107,24 @@ class EventDetailCreateView(LoginRequiredMixin, AuthenticatedForbiddenMixin, Cre
 
     def form_valid(self, form):
         form.instance.event = self.event
+        duplicates = find_same_theme_details(form.instance)
+        duplicate_log_data = {
+            'event_id': self.event.pk,
+            'existing_event_detail_ids': [detail.pk for detail in duplicates],
+        }
+        if duplicates and self.request.POST.get('confirm_duplicate') != '1':
+            logger.info(
+                'detail_duplicate_warning_shown',
+                extra={'event_type': 'detail_duplicate_warning_shown', **duplicate_log_data},
+            )
+            return self.render_to_response(self.get_context_data(form=form, duplicate_details=duplicates))
+
         response = super().form_valid(form)
+        if duplicates:
+            logger.info(
+                'detail_duplicate_confirmed',
+                extra={'event_type': 'detail_duplicate_confirmed', **duplicate_log_data},
+            )
         _log_special_recording(self.object, self.request.user)
 
         # チェックボックスがONで、LTタイプで、PDFまたは動画がセットされている場合は自動生成
@@ -207,6 +225,11 @@ class EventDetailUpdateView(LoginRequiredMixin, AuthenticatedForbiddenMixin, Upd
 class EventDetailDeleteView(LoginRequiredMixin, AuthenticatedForbiddenMixin, DeleteView):
     model = EventDetail
     template_name = 'event/detail_confirm_delete.html'
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['same_theme_details'] = find_same_theme_details(self.object)
+        return context
 
     def get_queryset(self):
         return super().get_queryset().filter(status__in=('pending', 'approved', 'rejected'))
