@@ -15,8 +15,10 @@ from website.constants import SITE_NAME
 _settings_logger = logging.getLogger('django.settings')
 
 
-def _mask(value: str, visible: int = 5) -> str:
+def _mask(value: str | None, visible: int = 5) -> str:
     """設定値の先頭数文字のみ表示し、残りをマスクする"""
+    if value is None:
+        return '(unset)'
     if len(value) <= visible:
         return value
     return value[:visible] + '***'
