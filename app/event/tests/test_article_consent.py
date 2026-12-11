@@ -354,7 +354,7 @@ class OrganizerArticleConsentTest(TestCase):
     def test_review_page_shows_consent(self, _mock_send):
         pending = make_event_detail(
             make_event(self.community, event_date=date.today() + timedelta(days=14)),
-            applicant=make_user(user_name='review_speaker', email='review_speaker@example.com'),
+            applicant=make_user(user_name='review_speaker', email='review_speaker@example.com'), status='pending',
             article_consent=ArticleConsent.OK,
         )
 

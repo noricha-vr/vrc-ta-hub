@@ -30,8 +30,8 @@ class ApplicationReviewServiceTest(TestCase):
         self.community.lt_start_offset_minutes = 15
         self.community.save(update_fields=['lt_start_offset_minutes'])
         new_event = make_event(self.community, event_date=self.event.date + timedelta(days=14))
-        first = make_event_detail(self.event, start_time=time(22, 45))
-        second = make_event_detail(self.event, start_time=time(23, 15))
+        first = make_event_detail(self.event, status='pending', start_time=time(22, 45))
+        second = make_event_detail(self.event, status='pending', start_time=time(23, 15))
 
         with patch('event.notifications.notify_applicant_of_result'):
             for detail in (first, second):
@@ -46,7 +46,7 @@ class ApplicationReviewServiceTest(TestCase):
         self.assertEqual((second.event_id, second.start_time), (new_event.pk, time(22, 45)))
 
     def test_inactive_managers_cannot_review_through_shared_service(self):
-        detail = make_event_detail(self.event)
+        detail = make_event_detail(self.event, status='pending')
         with patch('event.notifications.notify_applicant_of_result') as notify:
             for reviewer in (self.owner, self.staff):
                 reviewer.is_active = False
@@ -64,7 +64,7 @@ class ApplicationReviewServiceTest(TestCase):
         self.client.force_login(self.owner)
         for endpoint, decision in (('lt_application_approve', 'approved'), ('lt_application_reject', 'rejected')):
             with self.subTest(endpoint=endpoint):
-                detail = make_event_detail(self.event)
+                detail = make_event_detail(self.event, status='pending')
                 with (
                     patch('event.notifications.notify_applicant_of_result'),
                     self.assertLogs('event.services.application_review', level='INFO') as logs,
@@ -96,7 +96,7 @@ class ApplicationReviewServiceTest(TestCase):
         ):
             with self.subTest(endpoint=endpoint):
                 event = make_event(self.community, event_date=self.event.date + timedelta(days=offset))
-                detail = make_event_detail(event)
+                detail = make_event_detail(event, status='pending')
                 with (
                     patch('event.views.lt_application.get_object_or_404', side_effect=event_deleted_after_read),
                     patch('event.notifications.notify_applicant_of_result') as notify,

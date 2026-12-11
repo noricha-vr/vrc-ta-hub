@@ -53,6 +53,7 @@ class RecordingPolicyModelTest(TestCase):
 
         detail.refresh_from_db()
         self.assertEqual(detail.recording_policy, RecordingPolicy.PUBLIC)
+        self.assertEqual(detail.status, 'approved')
 
     def test_choices_and_labels(self):
         """API の値と画面の表示名が仕様どおり。"""
@@ -137,7 +138,7 @@ class LTApplicationRecordingPolicyTest(TestCase):
         for policy, expected_label in cases:
             with self.subTest(policy=policy):
                 detail = make_event_detail(
-                    review_event, applicant=self.user, recording_policy=policy,
+                    review_event, applicant=self.user, status='pending', recording_policy=policy,
                 )
                 response = self.client.get(reverse('event:lt_application_review', kwargs={'pk': detail.pk}))
 

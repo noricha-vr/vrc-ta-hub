@@ -246,7 +246,7 @@ def make_event(
 def make_event_detail(
     event,
     applicant=None,
-    status: str = "pending",
+    status: str = "approved",
     speaker: str = "Speaker A",
     theme: str = "サンプル発表",
     detail_type: str = "LT",
@@ -262,7 +262,7 @@ def make_event_detail(
     Args:
         event: 紐づく ``Event``。
         applicant: 申請ユーザー。None なら無申請（管理者直接作成扱い）。
-        status: ``'pending' | 'approved' | 'rejected'``。
+        status: ``'pending' | 'approved' | 'rejected'``（既定: ``'approved'``）。
         speaker: 発表者表示名。
         theme: 発表テーマ。
         detail_type: ``'LT'`` 等。
