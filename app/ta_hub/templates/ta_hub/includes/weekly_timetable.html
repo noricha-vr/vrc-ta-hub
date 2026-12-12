@@ -658,8 +658,11 @@
                 renderDetail(null);
                 return;
             }
+            const isMobile = window.innerWidth < 992;
             const visibleBtns = Array.from(panel.querySelectorAll('.wt-ev-btn')).filter(function (btn) {
-                return !btn.hidden && !btn.closest('[data-wt-band-row]')?.hidden;
+                if (btn.hidden || btn.closest('[data-wt-band-row]')?.hidden) return false;
+                if (isMobile && btn.closest('.wt-cell')?.classList.contains('is-mob-hidden')) return false;
+                return true;
             });
             const stillVisible = visibleBtns.some(function (b) { return b.dataset.wtEventId === selectedEventId; });
             if (!stillVisible) {
@@ -729,6 +732,7 @@
                     panel.querySelectorAll('[data-wt-day-col]').forEach(function (col) {
                         col.classList.toggle('is-mob-hidden', col.dataset.wtDayCol !== dayIso);
                     });
+                    ensureVisibleSelection(panel);
                 });
             });
         });
