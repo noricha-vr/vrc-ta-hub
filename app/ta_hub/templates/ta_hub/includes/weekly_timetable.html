@@ -1,0 +1,745 @@
+<style>
+    .wt-section {
+        background: #f4f6fb;
+        border-top: 1px solid #e2e8f0;
+        border-bottom: 1px solid #e2e8f0;
+    }
+    .wt-section [hidden] {
+        display: none !important;
+    }
+    .wt-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-end;
+        gap: 14px;
+        flex-wrap: wrap;
+        margin-bottom: 16px;
+    }
+    .wt-title {
+        margin: 0 0 4px;
+        font-size: 1.5rem;
+        font-weight: 800;
+        color: #151B36;
+    }
+    .wt-sub {
+        margin: 0;
+        font-size: 0.875rem;
+        color: #5a667a;
+    }
+    .wt-controls {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        align-items: center;
+    }
+    .wt-seg {
+        display: inline-flex;
+        background: #e6edf7;
+        padding: 3px;
+        border-radius: 10px;
+        gap: 2px;
+    }
+    .wt-seg-btn {
+        border: none;
+        background: transparent;
+        color: #4b5870;
+        font-size: 0.85rem;
+        font-weight: 700;
+        padding: 8px 14px;
+        border-radius: 8px;
+        cursor: pointer;
+        min-height: 44px;
+        transition: background-color 0.15s ease, color 0.15s ease;
+    }
+    .wt-seg-btn.is-active {
+        background: #ffffff;
+        color: #1664b8;
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+    }
+    .wt-seg-btn:focus-visible,
+    .wt-ev-btn:focus-visible,
+    .wt-mob-tab:focus-visible {
+        outline: 3px solid #084298;
+        outline-offset: 2px;
+    }
+
+    /* スマホ用曜日タブ */
+    .wt-mob-tabs {
+        display: none;
+        gap: 6px;
+        overflow-x: auto;
+        padding-bottom: 8px;
+        margin-bottom: 10px;
+    }
+    .wt-mob-tab {
+        flex: 1 0 48px;
+        border: 1px solid #d7dfec;
+        background: #ffffff;
+        border-radius: 10px;
+        padding: 6px 4px;
+        text-align: center;
+        cursor: pointer;
+        font-size: 0.75rem;
+        color: #1b2436;
+        min-height: 44px;
+        line-height: 1.25;
+    }
+    .wt-mob-tab.is-active {
+        background: #151B36;
+        border-color: #151B36;
+        color: #ffffff;
+    }
+
+    /* 7日×時間帯の貫通横帯マトリクス */
+    .wt-card {
+        background: #ffffff;
+        border: 1px solid #d7dfec;
+        border-radius: 14px;
+        box-shadow: 0 4px 16px rgba(15, 23, 42, 0.05);
+        overflow: hidden;
+    }
+    .wt-grid {
+        display: grid;
+        grid-template-columns: 72px repeat(7, minmax(0, 1fr));
+        width: 100%;
+    }
+    .wt-corner {
+        background: #f8fafd;
+        border-bottom: 1px solid #d7dfec;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.72rem;
+        font-weight: 800;
+        color: #5a667a;
+    }
+    .wt-day-head {
+        padding: 10px 6px;
+        text-align: center;
+        background: #f8fafd;
+        border-left: 1px solid #d7dfec;
+        border-bottom: 1px solid #d7dfec;
+        min-width: 0;
+    }
+    .wt-day-head.is-today {
+        background: #eaf2ff;
+        border-bottom: 2px solid #1664b8;
+    }
+    .wt-day-title {
+        font-size: 0.92rem;
+        font-weight: 800;
+        color: #151B36;
+        white-space: nowrap;
+    }
+    .wt-day-meta {
+        margin-top: 3px;
+        font-size: 0.72rem;
+        color: #5a667a;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        gap: 4px;
+    }
+    .wt-today-pill {
+        display: inline-block;
+        background: #f59e0b;
+        color: #1f2937;
+        font-weight: 800;
+        font-size: 0.65rem;
+        padding: 1px 6px;
+        border-radius: 999px;
+        cursor: default;
+    }
+
+    .wt-row-label {
+        background: #f8fafd;
+        border-bottom: 1px solid #d7dfec;
+        padding: 12px 6px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: flex-start;
+        font-size: 0.78rem;
+        font-weight: 800;
+        color: #151B36;
+        font-variant-numeric: tabular-nums;
+        text-align: center;
+    }
+    .wt-row-sub {
+        font-size: 0.66rem;
+        font-weight: 600;
+        color: #5a667a;
+        margin-top: 2px;
+    }
+    .wt-cell {
+        border-left: 1px solid #d7dfec;
+        border-bottom: 1px solid #d7dfec;
+        padding: 6px;
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        min-height: 66px;
+        min-width: 0;
+        background: #ffffff;
+    }
+    .wt-cell.is-today {
+        background: #f7faff;
+    }
+    .wt-cell.is-empty {
+        background: repeating-linear-gradient(
+            -45deg,
+            #fafbfd,
+            #fafbfd 6px,
+            #f3f6fa 6px,
+            #f3f6fa 12px
+        );
+        justify-content: center;
+        align-items: center;
+    }
+    .wt-cell.is-empty::after {
+        content: "—";
+        color: #cbd5e1;
+        font-size: 0.78rem;
+    }
+
+    .wt-ev-btn {
+        width: 100%;
+        min-width: 0;
+        text-align: left;
+        border: 1px solid #dbe4f2;
+        border-left: 3px solid #96bae8;
+        background: #fafcff;
+        border-radius: 7px;
+        padding: 6px 7px;
+        cursor: pointer;
+        transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+    .wt-ev-btn.has-lt {
+        border-color: #8bb8f8;
+        border-left: 4px solid #1664b8;
+        background: #ecf4ff;
+    }
+    .wt-ev-btn:hover {
+        background: #dfeeff;
+        border-color: #1664b8;
+    }
+    .wt-ev-btn.is-selected {
+        outline: 2px solid #151B36;
+        outline-offset: -1px;
+        background: #dcebff;
+    }
+    .wt-ev-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 4px;
+        font-size: 0.7rem;
+        font-weight: 700;
+        color: #1664b8;
+        font-variant-numeric: tabular-nums;
+    }
+    .wt-lt-pill {
+        display: inline-block;
+        background: #1664b8;
+        color: #ffffff;
+        font-size: 0.64rem;
+        font-weight: 800;
+        padding: 1px 5px;
+        border-radius: 4px;
+        white-space: nowrap;
+        cursor: default;
+    }
+    .wt-ev-name {
+        font-size: 0.78rem;
+        font-weight: 700;
+        color: #182235;
+        line-height: 1.3;
+        margin-top: 2px;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        word-break: break-word;
+    }
+    .wt-ev-theme {
+        font-size: 0.7rem;
+        color: #1d447b;
+        margin-top: 2px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .wt-empty-week {
+        padding: 28px 16px;
+        text-align: center;
+        color: #5a667a;
+        font-size: 0.9rem;
+    }
+
+    /* 下部常設の詳細パネル */
+    .wt-detail {
+        margin-top: 16px;
+        background: #ffffff;
+        border: 1px solid #d7dfec;
+        border-top: 3px solid #1664b8;
+        border-radius: 14px;
+        padding: 16px 20px;
+        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
+    }
+    .wt-detail-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.15fr) auto;
+        gap: 18px;
+        align-items: center;
+    }
+    .wt-detail-date {
+        font-size: 0.8rem;
+        font-weight: 700;
+        color: #1664b8;
+        margin-bottom: 2px;
+        font-variant-numeric: tabular-nums;
+    }
+    .wt-detail-title {
+        margin: 0 0 6px;
+        font-size: 1.15rem;
+        font-weight: 800;
+        color: #151B36;
+    }
+    .wt-detail-desc {
+        margin: 0;
+        font-size: 0.85rem;
+        color: #5a667a;
+    }
+    .wt-lt-box {
+        background: #f5f9ff;
+        border: 1px solid #c6dcfa;
+        border-radius: 10px;
+        padding: 10px 14px;
+    }
+    .wt-lt-box-head {
+        font-size: 0.75rem;
+        font-weight: 800;
+        color: #1664b8;
+        margin-bottom: 4px;
+    }
+    .wt-lt-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+    }
+    .wt-lt-item {
+        padding: 4px 0;
+        border-top: 1px solid #dce9fb;
+        font-size: 0.82rem;
+    }
+    .wt-lt-item:first-child {
+        border-top: none;
+        padding-top: 0;
+    }
+    .wt-detail-actions {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        min-width: 196px;
+    }
+    .wt-detail-actions a {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+    .wt-legend {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 12px;
+        font-size: 0.78rem;
+        color: #5a667a;
+    }
+    .wt-swatch {
+        display: inline-block;
+        width: 12px;
+        height: 12px;
+        border-radius: 3px;
+        vertical-align: -2px;
+        margin-right: 5px;
+    }
+
+    @media (max-width: 991.98px) {
+        .wt-mob-tabs {
+            display: flex;
+        }
+        .wt-grid {
+            grid-template-columns: 62px minmax(0, 1fr);
+        }
+        .wt-day-head.is-mob-hidden,
+        .wt-cell.is-mob-hidden {
+            display: none;
+        }
+        .wt-detail-grid {
+            grid-template-columns: 1fr;
+            gap: 12px;
+        }
+        .wt-detail-actions {
+            flex-direction: row;
+            min-width: 0;
+        }
+        .wt-detail-actions a {
+            flex: 1;
+        }
+    }
+</style>
+
+<section id="weekly-timetable" class="wt-section py-5" aria-labelledby="weekly-timetable-heading">
+    <div class="container">
+        <div class="wt-header">
+            <div>
+                <h2 id="weekly-timetable-heading" class="wt-title">今週・来週の週間スケジュール</h2>
+                <p class="wt-sub">時間帯ごとに全集会を一望できます ・ 時刻は日本時間（JST）</p>
+            </div>
+            <div class="wt-controls">
+                <div class="wt-seg" role="group" aria-label="表示する週">
+                    {% for week in weekly_timetable.weeks %}
+                        <button type="button"
+                                class="wt-seg-btn {% if week.active %}is-active{% endif %}"
+                                data-wt-week="wt-week-{{ week.number }}"
+                                aria-controls="wt-week-{{ week.number }}"
+                                aria-pressed="{{ week.active|yesno:'true,false' }}">
+                            {{ week.label }}
+                        </button>
+                    {% endfor %}
+                </div>
+                <div class="wt-seg" role="group" aria-label="絞り込み">
+                    <button type="button" class="wt-seg-btn is-active" data-wt-filter="all" aria-pressed="true">すべて</button>
+                    <button type="button" class="wt-seg-btn" data-wt-filter="lt" aria-pressed="false">発表ありのみ</button>
+                </div>
+            </div>
+        </div>
+
+        {% for week in weekly_timetable.weeks %}
+            <div id="wt-week-{{ week.number }}"
+                 class="wt-week-panel"
+                 data-wt-week-panel="{{ week.number }}"
+                 data-wt-default-mobile-day="{{ week.default_mobile_date }}"
+                 {% if not week.active %}hidden{% endif %}>
+
+                <div class="wt-mob-tabs" role="group" aria-label="{{ week.label }}の曜日切替">
+                    {% for day in week.days %}
+                        <button type="button"
+                                class="wt-mob-tab {% if day.is_mobile_default %}is-active{% endif %}"
+                                data-wt-mob-day="{{ day.date_iso }}"
+                                aria-pressed="{{ day.is_mobile_default|yesno:'true,false' }}">
+                            <span class="d-block fw-bold">{{ day.md }}</span>
+                            <span class="d-block">({{ day.weekday }})</span>
+                            <span class="d-block" style="font-size:0.65rem;opacity:0.85">{{ day.event_count }}件</span>
+                        </button>
+                    {% endfor %}
+                </div>
+
+                <div class="wt-card">
+                    {% if week.bands %}
+                        <div class="wt-grid">
+                            <div class="wt-corner">時間帯</div>
+                            {% for day in week.days %}
+                                <div class="wt-day-head {% if day.is_today %}is-today{% endif %} {% if not day.is_mobile_default %}is-mob-hidden{% endif %}"
+                                     data-wt-day-col="{{ day.date_iso }}">
+                                    <div class="wt-day-title">{{ day.md }} ({{ day.weekday }})</div>
+                                    <div class="wt-day-meta">
+                                        {% if day.is_today %}<span class="wt-today-pill">今日</span>{% endif %}
+                                        <span>{{ day.event_count }}件</span>
+                                    </div>
+                                </div>
+                            {% endfor %}
+
+                            {% for band in week.bands %}
+                                <div class="wt-row-label" data-wt-band-row="{{ band.key }}" data-wt-band-has-lt="{{ band.has_lt|yesno:'true,false' }}">
+                                    <span>{{ band.label }}</span>
+                                    <span class="wt-row-sub">{{ band.sub }}</span>
+                                </div>
+                                {% for cell in band.cells %}
+                                    <div class="wt-cell {% if cell.is_today %}is-today{% endif %} {% if not cell.events %}is-empty{% endif %} {% if cell.date_iso != week.default_mobile_date %}is-mob-hidden{% endif %}"
+                                         data-wt-day-col="{{ cell.date_iso }}"
+                                         data-wt-band-row="{{ band.key }}"
+                                         data-wt-band-has-lt="{{ band.has_lt|yesno:'true,false' }}">
+                                        {% for ev in cell.events %}
+                                            <button type="button"
+                                                    class="wt-ev-btn {% if ev.has_lt %}has-lt{% endif %} {% if weekly_timetable.initial_event and ev.id == weekly_timetable.initial_event.id %}is-selected{% endif %}"
+                                                    data-wt-event-id="{{ ev.id }}"
+                                                    data-wt-has-lt="{{ ev.has_lt|yesno:'true,false' }}"
+                                                    aria-pressed="{% if weekly_timetable.initial_event and ev.id == weekly_timetable.initial_event.id %}true{% else %}false{% endif %}"
+                                                    title="{{ ev.community_name }} ({{ ev.time_label }})">
+                                                <span class="wt-ev-top">
+                                                    <span>{{ ev.start_time }}〜</span>
+                                                    {% if ev.has_lt %}<span class="wt-lt-pill">発表{{ ev.lt_count }}</span>{% endif %}
+                                                </span>
+                                                <span class="wt-ev-name">{{ ev.community_name }}</span>
+                                                {% if ev.has_lt %}
+                                                    <span class="wt-ev-theme d-block" title="{{ ev.first_title }}">{{ ev.first_title }}</span>
+                                                {% endif %}
+                                            </button>
+                                        {% endfor %}
+                                    </div>
+                                {% endfor %}
+                            {% endfor %}
+                        </div>
+                        <div class="wt-empty-week" data-wt-filter-empty hidden>この週に発表予定のある集会はまだありません。</div>
+                    {% else %}
+                        <div class="wt-empty-week">この週に予定されている集会は現在ありません。</div>
+                    {% endif %}
+                </div>
+            </div>
+        {% endfor %}
+
+        {% with ev=weekly_timetable.initial_event %}
+            <div id="wt-detail-panel" class="wt-detail" aria-live="polite" {% if not ev %}hidden{% endif %}>
+                {% if ev %}
+                    <div class="wt-detail-grid" data-wt-detail-content>
+                        <div>
+                            <div class="wt-detail-date" data-wt-detail-date>{{ ev.date_label }} {{ ev.time_label }} (JST)</div>
+                            <h3 class="wt-detail-title" data-wt-detail-title>{{ ev.community_name }}</h3>
+                            <p class="wt-detail-desc" data-wt-detail-desc>{{ ev.description|default:"集会の詳細は集会ページでご確認ください。" }}</p>
+                        </div>
+                        <div class="wt-lt-box">
+                            <div class="wt-lt-box-head" data-wt-detail-lt-head>
+                                {% if ev.has_lt %}予定されている発表（{{ ev.lt_count }}件）{% else %}発表予定{% endif %}
+                            </div>
+                            <ul class="wt-lt-list" data-wt-detail-lt-list>
+                                {% for d in ev.details %}
+                                    <li class="wt-lt-item">
+                                        <strong class="text-primary">{{ d.time_label }}</strong>
+                                        <span class="fw-bold ms-1">{{ d.title }}</span>
+                                        {% if d.speaker %}<span class="text-muted ms-1">({{ d.speaker }}さん)</span>{% endif %}
+                                    </li>
+                                {% empty %}
+                                    <li class="wt-lt-item text-muted">通常の交流・雑談回（発表登録なし）</li>
+                                {% endfor %}
+                            </ul>
+                        </div>
+                        <div class="wt-detail-actions">
+                            <a href="{{ ev.google_calendar_url|default:'#' }}"
+                               target="_blank"
+                               rel="noopener noreferrer"
+                               class="btn btn-primary fw-bold"
+                               data-wt-detail-gcal
+                               {% if not ev.google_calendar_url %}hidden{% endif %}>
+                                <i class="bi bi-calendar-plus me-1" aria-hidden="true"></i>Googleカレンダーに追加
+                            </a>
+                            <a href="{{ ev.community_url }}"
+                               class="btn btn-outline-secondary fw-bold"
+                               data-wt-detail-community>
+                                集会ページを見る
+                            </a>
+                        </div>
+                    </div>
+                {% endif %}
+            </div>
+        {% endwith %}
+
+        <div class="wt-legend">
+            <div>
+                <span class="me-3"><i class="wt-swatch" style="background:#ecf4ff;border:1px solid #8bb8f8;border-left:3px solid #1664b8"></i>濃い青ライン＝発表予定あり</span>
+                <span><i class="wt-swatch" style="background:#fafcff;border:1px solid #dbe4f2"></i>通常集会</span>
+            </div>
+            <div>枠を選ぶと下に発表ラインナップとカレンダー追加が表示されます</div>
+        </div>
+    </div>
+</section>
+
+{{ weekly_timetable.events_payload|json_script:"wt-events-data" }}
+
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
+        const root = document.getElementById('weekly-timetable');
+        const dataEl = document.getElementById('wt-events-data');
+        if (!root || !dataEl) return;
+
+        let eventsMap = {};
+        try {
+            eventsMap = JSON.parse(dataEl.textContent || '{}');
+        } catch (e) {
+            return;
+        }
+
+        const weekButtons = Array.from(root.querySelectorAll('[data-wt-week]'));
+        const weekPanels = Array.from(root.querySelectorAll('[data-wt-week-panel]'));
+        const filterButtons = Array.from(root.querySelectorAll('[data-wt-filter]'));
+        const detailPanel = document.getElementById('wt-detail-panel');
+
+        let activeFilter = 'all';
+        let selectedEventId = null;
+        const initialSelected = root.querySelector('.wt-ev-btn.is-selected');
+        if (initialSelected) {
+            selectedEventId = initialSelected.dataset.wtEventId;
+        }
+
+        function getActivePanel() {
+            return weekPanels.find(function (p) { return !p.hidden; }) || weekPanels[0];
+        }
+
+        function renderDetail(eventId) {
+            selectedEventId = eventId ? String(eventId) : null;
+            root.querySelectorAll('.wt-ev-btn').forEach(function (btn) {
+                const isSelected = selectedEventId !== null && btn.dataset.wtEventId === selectedEventId;
+                btn.classList.toggle('is-selected', isSelected);
+                btn.setAttribute('aria-pressed', String(isSelected));
+            });
+
+            if (!detailPanel) return;
+            const ev = selectedEventId ? eventsMap[selectedEventId] : null;
+            if (!ev) {
+                detailPanel.hidden = true;
+                return;
+            }
+            detailPanel.hidden = false;
+
+            const dateEl = detailPanel.querySelector('[data-wt-detail-date]');
+            const titleEl = detailPanel.querySelector('[data-wt-detail-title]');
+            const descEl = detailPanel.querySelector('[data-wt-detail-desc]');
+            const ltHeadEl = detailPanel.querySelector('[data-wt-detail-lt-head]');
+            const ltListEl = detailPanel.querySelector('[data-wt-detail-lt-list]');
+            const gcalEl = detailPanel.querySelector('[data-wt-detail-gcal]');
+            const commEl = detailPanel.querySelector('[data-wt-detail-community]');
+
+            if (dateEl) dateEl.textContent = ev.date_label + ' ' + ev.time_label + ' (JST)';
+            if (titleEl) titleEl.textContent = ev.community_name;
+            if (descEl) descEl.textContent = ev.description || '集会の詳細は集会ページでご確認ください。';
+            if (ltHeadEl) {
+                ltHeadEl.textContent = ev.has_lt
+                    ? '予定されている発表（' + ev.lt_count + '件）'
+                    : '発表予定';
+            }
+            if (ltListEl) {
+                ltListEl.textContent = '';
+                if (!ev.details || ev.details.length === 0) {
+                    const li = document.createElement('li');
+                    li.className = 'wt-lt-item text-muted';
+                    li.textContent = '通常の交流・雑談回（発表登録なし）';
+                    ltListEl.appendChild(li);
+                } else {
+                    ev.details.forEach(function (d) {
+                        const li = document.createElement('li');
+                        li.className = 'wt-lt-item';
+                        const strong = document.createElement('strong');
+                        strong.className = 'text-primary';
+                        strong.textContent = d.time_label;
+                        const titleSpan = document.createElement('span');
+                        titleSpan.className = 'fw-bold ms-1';
+                        titleSpan.textContent = d.title;
+                        li.appendChild(strong);
+                        li.appendChild(titleSpan);
+                        if (d.speaker) {
+                            const sp = document.createElement('span');
+                            sp.className = 'text-muted ms-1';
+                            sp.textContent = '(' + d.speaker + 'さん)';
+                            li.appendChild(sp);
+                        }
+                        ltListEl.appendChild(li);
+                    });
+                }
+            }
+            if (gcalEl) {
+                if (ev.google_calendar_url) {
+                    gcalEl.href = ev.google_calendar_url;
+                    gcalEl.rel = 'noopener noreferrer';
+                    gcalEl.target = '_blank';
+                    gcalEl.hidden = false;
+                } else {
+                    gcalEl.hidden = true;
+                }
+            }
+            if (commEl && ev.community_url) {
+                commEl.href = ev.community_url;
+            }
+        }
+
+        function ensureVisibleSelection(panel) {
+            if (!panel) {
+                renderDetail(null);
+                return;
+            }
+            const visibleBtns = Array.from(panel.querySelectorAll('.wt-ev-btn')).filter(function (btn) {
+                return !btn.hidden && !btn.closest('[data-wt-band-row]')?.hidden;
+            });
+            const stillVisible = visibleBtns.some(function (b) { return b.dataset.wtEventId === selectedEventId; });
+            if (!stillVisible) {
+                renderDetail(visibleBtns.length ? visibleBtns[0].dataset.wtEventId : null);
+            }
+        }
+
+        function applyFilter() {
+            weekPanels.forEach(function (panel) {
+                const ltOnly = activeFilter === 'lt';
+                panel.querySelectorAll('.wt-ev-btn').forEach(function (btn) {
+                    btn.hidden = ltOnly && btn.dataset.wtHasLt !== 'true';
+                });
+                panel.querySelectorAll('[data-wt-band-row]').forEach(function (el) {
+                    el.hidden = ltOnly && el.dataset.wtBandHasLt !== 'true';
+                });
+                panel.querySelectorAll('.wt-cell').forEach(function (cell) {
+                    const hasVisible = Array.from(cell.querySelectorAll('.wt-ev-btn')).some(function (b) { return !b.hidden; });
+                    cell.classList.toggle('is-empty', !hasVisible);
+                });
+                const emptyBanner = panel.querySelector('[data-wt-filter-empty]');
+                if (emptyBanner) {
+                    const anyVisible = Array.from(panel.querySelectorAll('.wt-ev-btn')).some(function (b) { return !b.hidden; });
+                    emptyBanner.hidden = anyVisible;
+                }
+            });
+            ensureVisibleSelection(getActivePanel());
+        }
+
+        weekButtons.forEach(function (button) {
+            button.addEventListener('click', function () {
+                const targetId = button.dataset.wtWeek;
+                weekButtons.forEach(function (tab) {
+                    const active = tab === button;
+                    tab.classList.toggle('is-active', active);
+                    tab.setAttribute('aria-pressed', String(active));
+                });
+                weekPanels.forEach(function (panel) {
+                    panel.hidden = panel.id !== targetId;
+                });
+                ensureVisibleSelection(getActivePanel());
+            });
+        });
+
+        filterButtons.forEach(function (button) {
+            button.addEventListener('click', function () {
+                activeFilter = button.dataset.wtFilter;
+                filterButtons.forEach(function (btn) {
+                    const active = btn === button;
+                    btn.classList.toggle('is-active', active);
+                    btn.setAttribute('aria-pressed', String(active));
+                });
+                applyFilter();
+            });
+        });
+
+        weekPanels.forEach(function (panel) {
+            const mobTabs = Array.from(panel.querySelectorAll('[data-wt-mob-day]'));
+            mobTabs.forEach(function (tab) {
+                tab.addEventListener('click', function () {
+                    const dayIso = tab.dataset.wtMobDay;
+                    mobTabs.forEach(function (t) {
+                        const active = t === tab;
+                        t.classList.toggle('is-active', active);
+                        t.setAttribute('aria-pressed', String(active));
+                    });
+                    panel.querySelectorAll('[data-wt-day-col]').forEach(function (col) {
+                        col.classList.toggle('is-mob-hidden', col.dataset.wtDayCol !== dayIso);
+                    });
+                });
+            });
+        });
+
+        root.addEventListener('click', function (event) {
+            const btn = event.target.closest('.wt-ev-btn');
+            if (!btn) return;
+            renderDetail(btn.dataset.wtEventId);
+            if (window.innerWidth < 992 && detailPanel && !detailPanel.hidden) {
+                detailPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
+        });
+    });
+</script>

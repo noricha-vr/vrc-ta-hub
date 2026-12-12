@@ -12,6 +12,7 @@ from ta_hub.index_cache import (
     build_index_database_context,
     get_index_view_cache_key,
 )
+from ta_hub.weekly_timetable import build_weekly_timetable
 from utils.vrchat_time import get_vrchat_today
 from vket.models import VketCollaboration, VketParticipation
 from vket.timetable import build_collaboration_timetable
@@ -57,6 +58,7 @@ class IndexView(TemplateView):
         context['vket_timetable'] = None
         context['vket_start_date'] = None
         context['vket_end_date'] = None
+        context['weekly_timetable'] = None
         context['current_date'] = timezone.localdate()
         context['google_calendar_id'] = settings.GOOGLE_CALENDAR_ID
 
@@ -85,6 +87,8 @@ class IndexView(TemplateView):
                     'vket_start_date': collaboration.period_start,
                     'vket_end_date': collaboration.period_end,
                 })
+            else:
+                context['weekly_timetable'] = build_weekly_timetable(today, request=self.request)
         except OperationalError as exc:
             # トップページはDB瞬断でも静的導線を返し続ける（公開導線だけは維持する判断）。
             # 既知の縮退経路なので error_reporting の例外通知対象にしない。
@@ -99,6 +103,8 @@ class IndexView(TemplateView):
             'visible': context['show_vket_notice'],
             'collaboration_id': context['vket_banner']['collaboration'].pk if context['vket_banner'] else None,
             'scheduled_count': context['vket_timetable']['scheduled_count'] if context['vket_timetable'] else 0,
+            'weekly_timetable_visible': context['weekly_timetable'] is not None,
+            'weekly_event_count': context['weekly_timetable']['total_event_count'] if context['weekly_timetable'] else 0,
             'database_degraded': context['database_degraded'],
         })
         return context

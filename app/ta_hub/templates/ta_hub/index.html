@@ -734,6 +734,8 @@
             </div>
         </section>
         {% include "vket/includes/timetable.html" with timetable_collaboration=vket_banner.collaboration timetable_title=vket_banner.collaboration.name|add:" タイムテーブル" %}
+    {% elif weekly_timetable %}
+        {% include "ta_hub/includes/weekly_timetable.html" %}
     {% endif %}
 
     <!-- upcoming event details section -->
