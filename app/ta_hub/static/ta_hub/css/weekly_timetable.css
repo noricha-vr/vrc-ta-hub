@@ -1,0 +1,390 @@
+.wt-section {
+    background: #f4f6fb;
+    border-top: 1px solid #e2e8f0;
+    border-bottom: 1px solid #e2e8f0;
+}
+.wt-section [hidden] {
+    display: none !important;
+}
+.wt-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 14px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+}
+.wt-title {
+    margin: 0 0 4px;
+    font-size: 1.5rem;
+    font-weight: 800;
+    color: #151B36;
+}
+.wt-sub {
+    margin: 0;
+    font-size: 0.875rem;
+    color: #5a667a;
+}
+.wt-controls {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    align-items: center;
+}
+.wt-seg {
+    display: inline-flex;
+    background: #e6edf7;
+    padding: 3px;
+    border-radius: 10px;
+    gap: 2px;
+}
+.wt-seg-btn {
+    border: none;
+    background: transparent;
+    color: #4b5870;
+    font-size: 0.85rem;
+    font-weight: 700;
+    padding: 8px 14px;
+    border-radius: 8px;
+    cursor: pointer;
+    min-height: 44px;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+.wt-seg-btn.is-active {
+    background: #ffffff;
+    color: #1664b8;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+}
+.wt-seg-btn:focus-visible,
+.wt-ev-btn:focus-visible,
+.wt-mob-tab:focus-visible {
+    outline: 3px solid #084298;
+    outline-offset: 2px;
+}
+
+/* スマホ用曜日タブ */
+.wt-mob-tabs {
+    display: none;
+    gap: 6px;
+    overflow-x: auto;
+    padding-bottom: 8px;
+    margin-bottom: 10px;
+}
+.wt-mob-tab {
+    flex: 1 0 48px;
+    border: 1px solid #d7dfec;
+    background: #ffffff;
+    border-radius: 10px;
+    padding: 6px 4px;
+    text-align: center;
+    cursor: pointer;
+    font-size: 0.75rem;
+    color: #1b2436;
+    min-height: 44px;
+    line-height: 1.25;
+}
+.wt-mob-tab.is-active {
+    background: #151B36;
+    border-color: #151B36;
+    color: #ffffff;
+}
+
+/* 7日×時間帯の貫通横帯マトリクス */
+.wt-card {
+    background: #ffffff;
+    border: 1px solid #d7dfec;
+    border-radius: 14px;
+    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.05);
+    overflow: hidden;
+}
+.wt-grid {
+    display: grid;
+    grid-template-columns: 72px repeat(7, minmax(0, 1fr));
+    width: 100%;
+}
+.wt-corner {
+    background: #f8fafd;
+    border-bottom: 1px solid #d7dfec;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.72rem;
+    font-weight: 800;
+    color: #5a667a;
+}
+.wt-day-head {
+    padding: 10px 6px;
+    text-align: center;
+    background: #f8fafd;
+    border-left: 1px solid #d7dfec;
+    border-bottom: 1px solid #d7dfec;
+    min-width: 0;
+}
+.wt-day-head.is-today {
+    background: #eaf2ff;
+    border-bottom: 2px solid #1664b8;
+}
+.wt-day-title {
+    font-size: 0.92rem;
+    font-weight: 800;
+    color: #151B36;
+    white-space: nowrap;
+}
+.wt-day-meta {
+    margin-top: 3px;
+    font-size: 0.72rem;
+    color: #5a667a;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 4px;
+}
+.wt-today-pill {
+    display: inline-block;
+    background: #f59e0b;
+    color: #1f2937;
+    font-weight: 800;
+    font-size: 0.65rem;
+    padding: 1px 6px;
+    border-radius: 999px;
+    cursor: default;
+}
+
+.wt-row-label {
+    background: #f8fafd;
+    border-bottom: 1px solid #d7dfec;
+    padding: 12px 6px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    font-size: 0.78rem;
+    font-weight: 800;
+    color: #151B36;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+}
+.wt-row-sub {
+    font-size: 0.66rem;
+    font-weight: 600;
+    color: #5a667a;
+    margin-top: 2px;
+}
+.wt-cell {
+    border-left: 1px solid #d7dfec;
+    border-bottom: 1px solid #d7dfec;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-height: 66px;
+    min-width: 0;
+    background: #ffffff;
+}
+.wt-cell.is-today {
+    background: #f7faff;
+}
+.wt-cell.is-empty {
+    background: repeating-linear-gradient(
+        -45deg,
+        #fafbfd,
+        #fafbfd 6px,
+        #f3f6fa 6px,
+        #f3f6fa 12px
+    );
+    justify-content: center;
+    align-items: center;
+}
+.wt-cell.is-empty::after {
+    content: "—";
+    color: #cbd5e1;
+    font-size: 0.78rem;
+}
+
+.wt-ev-btn {
+    width: 100%;
+    min-width: 0;
+    text-align: left;
+    border: 1px solid #dbe4f2;
+    border-left: 3px solid #96bae8;
+    background: #fafcff;
+    border-radius: 7px;
+    padding: 6px 7px;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.wt-ev-btn.has-lt {
+    border-color: #8bb8f8;
+    border-left: 4px solid #1664b8;
+    background: #ecf4ff;
+}
+.wt-ev-btn:hover {
+    background: #dfeeff;
+    border-color: #1664b8;
+}
+.wt-ev-btn.is-selected {
+    outline: 2px solid #151B36;
+    outline-offset: -1px;
+    background: #dcebff;
+}
+.wt-ev-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: #1664b8;
+    font-variant-numeric: tabular-nums;
+}
+.wt-lt-pill {
+    display: inline-block;
+    background: #1664b8;
+    color: #ffffff;
+    font-size: 0.64rem;
+    font-weight: 800;
+    padding: 1px 5px;
+    border-radius: 4px;
+    white-space: nowrap;
+    cursor: default;
+}
+.wt-ev-name {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: #182235;
+    line-height: 1.3;
+    margin-top: 2px;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    word-break: break-word;
+}
+.wt-ev-theme {
+    font-size: 0.7rem;
+    color: #1d447b;
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.wt-empty-week {
+    padding: 28px 16px;
+    text-align: center;
+    color: #5a667a;
+    font-size: 0.9rem;
+}
+
+/* 下部常設の詳細パネル */
+.wt-detail {
+    margin-top: 16px;
+    background: #ffffff;
+    border: 1px solid #d7dfec;
+    border-top: 3px solid #1664b8;
+    border-radius: 14px;
+    padding: 16px 20px;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
+}
+.wt-detail-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.15fr) auto;
+    gap: 18px;
+    align-items: center;
+}
+.wt-detail-date {
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: #1664b8;
+    margin-bottom: 2px;
+    font-variant-numeric: tabular-nums;
+}
+.wt-detail-title {
+    margin: 0 0 6px;
+    font-size: 1.15rem;
+    font-weight: 800;
+    color: #151B36;
+}
+.wt-detail-desc {
+    margin: 0;
+    font-size: 0.85rem;
+    color: #5a667a;
+}
+.wt-lt-box {
+    background: #f5f9ff;
+    border: 1px solid #c6dcfa;
+    border-radius: 10px;
+    padding: 10px 14px;
+}
+.wt-lt-box-head {
+    font-size: 0.75rem;
+    font-weight: 800;
+    color: #1664b8;
+    margin-bottom: 4px;
+}
+.wt-lt-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+.wt-lt-item {
+    padding: 4px 0;
+    border-top: 1px solid #dce9fb;
+    font-size: 0.82rem;
+}
+.wt-lt-item:first-child {
+    border-top: none;
+    padding-top: 0;
+}
+.wt-detail-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 196px;
+}
+.wt-detail-actions a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.wt-legend {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 12px;
+    font-size: 0.78rem;
+    color: #5a667a;
+}
+.wt-swatch {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    vertical-align: -2px;
+    margin-right: 5px;
+}
+
+@media (max-width: 991.98px) {
+    .wt-mob-tabs {
+        display: flex;
+    }
+    .wt-grid {
+        grid-template-columns: 62px minmax(0, 1fr);
+    }
+    .wt-day-head.is-mob-hidden,
+    .wt-cell.is-mob-hidden {
+        display: none;
+    }
+    .wt-detail-grid {
+        grid-template-columns: 1fr;
+        gap: 12px;
+    }
+    .wt-detail-actions {
+        flex-direction: row;
+        min-width: 0;
+    }
+    .wt-detail-actions a {
+        flex: 1;
+    }
+}

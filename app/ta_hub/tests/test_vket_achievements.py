@@ -341,10 +341,16 @@ class VketNoticeLayoutTest(TestCase):
     )
     def test_sunflowers_use_three_column_heading_layout(self, _mock_now):
         """ひまわりを見出しの上下ではなく左右に固定する"""
+        from pathlib import Path
+
         response = self.client.get(reverse('ta_hub:index'))
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'class="vket-notice-heading mb-2"')
-        self.assertContains(response, 'display: inline-grid;')
-        self.assertContains(response, 'grid-template-columns: auto minmax(0, auto) auto;')
+        self.assertContains(response, 'ta_hub/css/index.css')
         self.assertContains(response, 'class="vket-notice-sunflower"', count=2)
+        index_css = (Path(__file__).resolve().parent.parent / 'static' / 'ta_hub' / 'css' / 'index.css').read_text(
+            encoding='utf-8',
+        )
+        self.assertIn('display: inline-grid;', index_css)
+        self.assertIn('grid-template-columns: auto minmax(0, auto) auto;', index_css)
