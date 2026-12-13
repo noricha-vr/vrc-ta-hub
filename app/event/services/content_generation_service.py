@@ -8,11 +8,12 @@ import re
 import tempfile
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Optional
+from typing import Any, Optional
 
 from django.db import transaction
 from openai import OpenAI
 from openai.types.chat import (
+    ChatCompletion,
     ChatCompletionMessageParam,
     ChatCompletionNamedToolChoiceParam,
     ChatCompletionToolParam,
@@ -27,6 +28,7 @@ from event.services.article_slide_images import insert_slide_images
 from event.services.media_service import ensure_pdf_thumbnail
 from event.services.pdf_worker import PdfWorkerError, run_pdf_worker
 from event.services.youtube_service import get_transcript
+from ta_hub.llm_client import build_openai_compatible_client, normalize_llm_model_name
 from website.constants import (
     OPENROUTER_BASE_URL,
     build_openrouter_extra_headers,
@@ -380,6 +382,228 @@ def collect_blog_sources(event_detail: EventDetail,
     )
 
 
+_BLOG_SYSTEM_PROMPT = (
+    "あなたはVRChatの技術イベントに関するブログ記事を生成する専門のライターです。"
+    "必ず指定されたJSON形式で出力してください。"
+)
+_BLOG_JSON_FALLBACK_INSTRUCTION = """
+
+# 出力形式
+関数呼び出しが使えない場合は、title / meta_description / text / slide_pages のフィールドを持つ
+JSONオブジェクトだけを```json ... ```ブロックで出力してください。"""
+
+
+def _resolve_blog_model(model: Optional[str]) -> str:
+    """使用する OpenRouter モデル名を解決する（未指定時は環境変数から取得して正規化）。"""
+    if model is not None:
+        return model
+    resolved = normalize_llm_model_name(
+        os.environ.get('GEMINI_MODEL', 'google/gemini-3-flash-preview')
+    )
+    logger.info(f"Using model from environment: {resolved}")
+    return resolved
+
+
+def _build_blog_prompt(event_detail: EventDetail, sources: BlogSources) -> str:
+    """イベント詳細と収集済みソースから記事生成用プロンプトを組み立てる。"""
+    event_date = event_detail.event.date
+    formatted_date = (
+        f"{event_date.year}年{event_date.month}月{event_date.day}日"
+        if hasattr(event_date, 'strftime')
+        else event_date
+    )
+    prompt_text = BLOG_GENERATION_TEMPLATE.format(
+        transcript=sources.transcript or "文字起こしはありません。",
+        pdf_content=sources.pdf_content or "PDFコンテンツはありません。",
+        date=formatted_date,
+        community_name=event_detail.event.community.name,
+        speaker=event_detail.speaker,
+        theme=event_detail.theme,
+        slide_link_instruction=_slide_link_instruction(
+            sources.pdf_url,
+            is_external=bool(event_detail.slide_url),
+        ),
+        format_instructions="",  # 不要
+    )
+    # Function Calling 未対応モデルのフォールバック用。フィールド制約は
+    # BlogOutput の Field description（= function schema）が正本なのでここでは繰り返さない
+    return prompt_text + _BLOG_JSON_FALLBACK_INSTRUCTION
+
+
+def _build_blog_request_payload(
+    prompt_text: str,
+) -> tuple[
+    list[ChatCompletionMessageParam],
+    list[ChatCompletionToolParam],
+    ChatCompletionNamedToolChoiceParam,
+]:
+    """BlogOutput スキーマから OpenAI Chat Completions 用の引数一式を構築する。"""
+    # 必須フィールドは model_json_schema() の parameters.required に含まれるため、
+    # 関数定義トップレベルの "required" は持たせない（OpenAI の関数定義スキーマにない冗長キー）。
+    blog_output_schema: FunctionDefinition = {
+        "name": "generate_blog_post",
+        "description": "VRChatイベントの発表内容に基づいてブログ記事を生成する",
+        "parameters": BlogOutput.model_json_schema(),
+    }
+    messages: list[ChatCompletionMessageParam] = [
+        {"role": "system", "content": _BLOG_SYSTEM_PROMPT},
+        {"role": "user", "content": prompt_text},
+    ]
+    tools: list[ChatCompletionToolParam] = [
+        {"type": "function", "function": blog_output_schema}
+    ]
+    tool_choice: ChatCompletionNamedToolChoiceParam = {
+        "type": "function",
+        "function": {"name": "generate_blog_post"},
+    }
+    return messages, tools, tool_choice
+
+
+def _request_blog_completion(
+    client: OpenAI,
+    *,
+    model: str,
+    prompt_text: str,
+) -> ChatCompletion:
+    """OpenRouter へ Function Calling リクエストを送り、所要時間と失敗詳細を記録する。"""
+    request_start_time = datetime.now()
+    logger.info(f"Starting API request at {request_start_time}")
+
+    try:
+        messages, tools, tool_choice = _build_blog_request_payload(prompt_text)
+        completion = client.chat.completions.create(
+            extra_headers=build_openrouter_extra_headers(),
+            model=model,
+            messages=messages,
+            temperature=0.3,  # 温度を下げて出力の安定性を向上
+            max_tokens=5000,
+            tools=tools,
+            tool_choice=tool_choice,
+        )
+        request_duration = (datetime.now() - request_start_time).total_seconds()
+        logger.info(f"API request completed in {request_duration:.2f} seconds")
+        return completion
+    except Exception as api_error:
+        logger.error(f"API request failed: {str(api_error)}")
+        logger.error(f"Request details: base_url={OPENROUTER_BASE_URL}, model={model}")
+        raise
+
+
+def _parse_function_call_output(blog_output_json: str) -> Optional[BlogOutput]:
+    """Function Call の引数 JSON から BlogOutput を構築する。失敗時は None。"""
+    logger.info(f"Raw response from Function Call: {blog_output_json[:500]}...")
+    try:
+        blog_output = BlogOutput.model_validate_json(blog_output_json)
+        logger.info("Successfully parsed BlogOutput from function call response")
+        return blog_output
+    except Exception as validate_error:
+        logger.warning(f"Failed to validate BlogOutput from function call: {str(validate_error)}")
+
+    try:
+        output_data = json.loads(blog_output_json)
+        blog_output = BlogOutput(**output_data)
+        logger.info("Created BlogOutput manually from function call data")
+        return blog_output
+    except Exception as exc:
+        logger.error(f"Failed to parse function call response: {str(exc)}")
+        return None
+
+
+def _extract_json_block(response_text: str) -> str:
+    """応答テキストから ```json ... ``` ブロックを抽出し、無ければ全体を返す。"""
+    json_match = re.search(r'```json\s*(\{.*?\})\s*```', response_text, re.DOTALL)
+    if json_match:
+        json_str = json_match.group(1)
+        logger.info(f"Extracted JSON from markdown block: {len(json_str)} chars")
+        return json_str
+    logger.warning(
+        "JSON markdown block (```json ... ```) not found in the response. Attempting to parse the entire response."
+    )
+    json_str = response_text.strip()
+    logger.info(f"Using entire response as JSON: {len(json_str)} chars")
+    return json_str
+
+
+def _build_json_repair_candidates(json_str: str) -> list[tuple[str, str, str]]:
+    """不正なエスケープや制御文字に対する 4 段階の修復候補を返す。"""
+    normalized_json = re.sub(r'\\(?!["\\/bfnrtu])', r'\\\\', json_str)
+    logger.info(f"Normalized JSON string length: {len(normalized_json)}")
+
+    clean_json = re.sub(r'\\([^"\\/bfnrtu])', r'\1', json_str)
+    logger.info(f"Cleaned JSON string length: {len(clean_json)}")
+
+    control_chars_removed = re.sub(r'[\x00-\x1F\x7F]', '', json_str)
+    logger.info(f"Control characters removed JSON length: {len(control_chars_removed)}")
+
+    aggressive_clean_json = re.sub(r'[\x00-\x1F\x7F]', '', json_str.replace('\\', ''))
+
+    return [
+        ("Normalized JSON", "normalized JSON", normalized_json),
+        ("Cleaned JSON", "cleaned JSON", clean_json),
+        ("Control chars removed JSON", "JSON with control characters removed", control_chars_removed),
+        ("Aggressive clean JSON", "aggressively cleaned JSON", aggressive_clean_json),
+    ]
+
+
+def _parse_json_with_fallbacks(json_str: str) -> Any:
+    """4 段階の修復フォールバックで JSON 文字列をパースする。"""
+    candidates = _build_json_repair_candidates(json_str)
+    error_messages: list[str] = []
+    last_error: Optional[json.JSONDecodeError] = None
+
+    for error_label, log_label, candidate in candidates:
+        try:
+            logger.info(f"Attempting to parse {log_label}")
+            output_data = json.loads(candidate)
+            logger.info(f"Successfully parsed {log_label}")
+            if output_data is None:
+                raise ValueError("JSON parsing succeeded but produced None result")
+            return output_data
+        except json.JSONDecodeError as exc:
+            last_error = exc
+            error_messages.append(f"{error_label} parse error: {str(exc)}")
+            logger.warning(f"Failed to parse {log_label}: {str(exc)}")
+
+    logger.error(f"All JSON parsing attempts failed. Last error: {str(last_error)}")
+    logger.error(f"JSON string excerpt: {json_str[:200]}...")
+    raise json.JSONDecodeError(
+        f"Unable to parse JSON after multiple attempts: {'; '.join(error_messages)}",
+        json_str,
+        0,
+    )
+
+
+def _parse_blog_completion(completion: ChatCompletion) -> BlogOutput:
+    """ChatCompletion 応答から Function Call または本文 JSON を解析して BlogOutput を返す。"""
+    message = completion.choices[0].message
+    tool_call = message.tool_calls[0] if message.tool_calls else None
+    if tool_call is not None and tool_call.type == 'function':
+        parsed = _parse_function_call_output(tool_call.function.arguments)
+        if parsed is not None:
+            return parsed
+    else:
+        logger.warning("No function tool call in response. Falling back to message content.")
+
+    response_text = message.content
+    # content が空なら tool_calls も content も無い異常応答なので、後段で
+    # 曖昧に落ちる前にここで失敗させる
+    if not response_text:
+        raise ValueError("OpenRouter response has neither tool_calls nor content")
+    logger.info(f"Raw response from OpenRouter:\n{response_text[:500]}...")
+
+    json_str = _extract_json_block(response_text)
+    output_data = _parse_json_with_fallbacks(json_str)
+
+    try:
+        blog_output = BlogOutput(**output_data)
+        logger.info('Parsed BlogOutput: ' + str(blog_output))
+        return blog_output
+    except Exception as validation_error:
+        logger.error(f"Failed to create BlogOutput from parsed JSON: {str(validation_error)}")
+        logger.error(f"Parsed data: {output_data}")
+        raise
+
+
 def generate_blog(event_detail: EventDetail, model=None, sources: Optional[BlogSources] = None) -> BlogOutput:
     """EventDetailに関連付けられた情報をもとにOpenRouter経由でブログ記事を生成する関数
 
@@ -394,240 +618,42 @@ def generate_blog(event_detail: EventDetail, model=None, sources: Optional[BlogS
     if event_detail.status not in ('pending', 'approved') or event_detail.deleted_at:
         return BlogOutput(title='', meta_description='', text='')
 
-    # 環境変数からモデル名を取得（指定がない場合のデフォルト値）
-    if model is None:
-        model = os.environ.get('GEMINI_MODEL', 'google/gemini-3-flash-preview')
-        # `:free`のような接尾辞が付いている場合は削除（OpenRouterでは不要）
-        if ':' in model:
-            model = model.split(':')[0]
-        logger.info(f"Using model from environment: {model}")
+    resolved_model = _resolve_blog_model(model)
 
     # youtube か slide file がない場合は処理を終了
     if not event_detail.youtube_url and not event_detail.article_pdf:
         logger.warning(f"No YouTube URL or slide file provided for EventDetail {event_detail.pk}")
         return BlogOutput(title='', meta_description='', text='')
 
-    # OpenAI SDKを使用してOpenRouterにリクエスト
     try:
-        # APIキーを取得
         api_key = os.environ.get("OPENROUTER_API_KEY")
         if not api_key:
             logger.warning("OPENROUTER_API_KEY environment variable is not set")
             raise ValueError("OPENROUTER_API_KEY is required")
 
-        logger.info(f"Using OpenRouter with model: {model}")
+        logger.info(f"Using OpenRouter with model: {resolved_model}")
 
         # 字幕とPDFのテキスト。自動生成は入力の有無を先に確かめるため、集めた結果を渡してくる
         if sources is None:
             sources = collect_blog_sources(event_detail)
 
-        # プロンプトテンプレートを作成
-        prompt_text = BLOG_GENERATION_TEMPLATE.format(
-            transcript=sources.transcript or "文字起こしはありません。",
-            pdf_content=sources.pdf_content or "PDFコンテンツはありません。",
-            date=(
-                f"{event_detail.event.date.year}年"
-                f"{event_detail.event.date.month}月"
-                f"{event_detail.event.date.day}日"
-            ) if hasattr(event_detail.event.date, 'strftime') else event_detail.event.date,
-            # 日付フォーマット（文字列の場合はそのまま）
-            community_name=event_detail.event.community.name,
-            speaker=event_detail.speaker,
-            theme=event_detail.theme,
-            slide_link_instruction=_slide_link_instruction(sources.pdf_url, is_external=bool(event_detail.slide_url)),
-            format_instructions=""  # 不要
-        )
-        # Function Calling 未対応モデルのフォールバック用。フィールド制約は
-        # BlogOutput の Field description（= function schema）が正本なのでここでは繰り返さない
-        prompt_text += """
-
-# 出力形式
-関数呼び出しが使えない場合は、title / meta_description / text / slide_pages のフィールドを持つ
-JSONオブジェクトだけを```json ... ```ブロックで出力してください。"""
-
+        prompt_text = _build_blog_prompt(event_detail, sources)
         logger.info(f'Prompt for OpenRouter:\n{prompt_text[:500]}...')  # 長すぎるので一部表示
 
-        # OpenAI SDKを使用してOpenRouterにリクエスト
-        client = OpenAI(
+        client = build_openai_compatible_client(
+            api_key=api_key,
             base_url=OPENROUTER_BASE_URL,
-            api_key=api_key
+            client_cls=OpenAI,
+        )
+        completion = _request_blog_completion(
+            client,
+            model=resolved_model,
+            prompt_text=prompt_text,
         )
 
-        # デバッグ用：APIリクエスト開始時刻を記録
-        request_start_time = datetime.now()
-        logger.info(f"Starting API request at {request_start_time}")
-
         try:
-            # BlogOutputスキーマを関数定義形式に変換。
-            # 必須フィールドは model_json_schema() の parameters.required に含まれるため、
-            # 関数定義トップレベルの "required" は持たせない（OpenAI の関数定義スキーマにない冗長キー）。
-            blog_output_schema: FunctionDefinition = {
-                "name": "generate_blog_post",
-                "description": "VRChatイベントの発表内容に基づいてブログ記事を生成する",
-                "parameters": BlogOutput.model_json_schema(),
-            }
-            messages: list[ChatCompletionMessageParam] = [
-                {"role": "system",
-                 "content": "あなたはVRChatの技術イベントに関するブログ記事を生成する専門のライターです。必ず指定されたJSON形式で出力してください。"},
-                {"role": "user", "content": prompt_text},
-            ]
-            tools: list[ChatCompletionToolParam] = [
-                {"type": "function", "function": blog_output_schema}
-            ]
-            tool_choice: ChatCompletionNamedToolChoiceParam = {
-                "type": "function",
-                "function": {"name": "generate_blog_post"},
-            }
-
-            # Function Callingを使用したリクエスト
-            completion = client.chat.completions.create(
-                extra_headers=build_openrouter_extra_headers(),
-                model=model,
-                messages=messages,
-                temperature=0.3,  # 温度を下げて出力の安定性を向上
-                max_tokens=5000,
-                tools=tools,
-                tool_choice=tool_choice,
-            )
-
-            # デバッグ用：APIリクエスト終了時刻とかかった時間を記録
-            request_end_time = datetime.now()
-            request_duration = (request_end_time - request_start_time).total_seconds()
-            logger.info(f"API request completed in {request_duration:.2f} seconds")
-
-        except Exception as api_error:
-            logger.error(f"API request failed: {str(api_error)}")
-            # API URL情報を詳細に記録
-            logger.error(f"Request details: base_url={OPENROUTER_BASE_URL}, model={model}")
-            raise  # 例外を再スロー
-
-        # Function Callingのレスポンスを処理
-        try:
-            # ツール呼び出しの確認
-            message = completion.choices[0].message
-
-            # ツール呼び出しの結果がある場合
-            tool_call = message.tool_calls[0] if message.tool_calls else None
-            if tool_call is not None and tool_call.type == 'function':
-                # 関数レスポンスのJSONを取得
-                blog_output_json = tool_call.function.arguments
-                logger.info(f"Raw response from Function Call: {blog_output_json[:500]}...")
-
-                # 直接Pydanticモデルに変換を試みる
-                try:
-                    blog_output = BlogOutput.model_validate_json(blog_output_json)
-                    logger.info("Successfully parsed BlogOutput from function call response")
-                    return _with_sources(blog_output, sources, event_detail)
-                except Exception as validate_error:
-                    logger.warning(f"Failed to validate BlogOutput from function call: {str(validate_error)}")
-                    # 検証に失敗した場合、JSONとして解析して手動でモデルを作成
-                    try:
-                        output_data = json.loads(blog_output_json)
-                        blog_output = BlogOutput(**output_data)
-                        logger.info("Created BlogOutput manually from function call data")
-                        return _with_sources(blog_output, sources, event_detail)
-                    except Exception as e:
-                        logger.error(f"Failed to parse function call response: {str(e)}")
-                        # 失敗した場合は通常のJSONパース処理に続く
-            else:
-                # Function Callingがサポートされていない場合、通常のコンテンツレスポンスになる
-                logger.warning("No function tool call in response. Falling back to message content.")
-
-            # レスポンスからテキストを取得（Function Calling未対応の場合のフォールバック）
-            response_text = message.content
-            # content が空なら tool_calls も content も無い異常応答なので、後段で
-            # 曖昧に落ちる前にここで失敗させる
-            if not response_text:
-                raise ValueError("OpenRouter response has neither tool_calls nor content")
-            logger.info(f"Raw response from OpenRouter:\n{response_text[:500]}...")
-
-            # 以下はJSON抽出の既存コード
-            # 応答テキストからJSON部分を抽出（```json ... ``` のようなマークダウンを考慮）
-            json_match = re.search(r'```json\s*(\{.*?\})\s*```', response_text, re.DOTALL)
-            if json_match:
-                json_str = json_match.group(1)
-                logger.info(f"Extracted JSON from markdown block: {len(json_str)} chars")
-            else:
-                # JSONマークダウンが見つからない場合は、応答全体がJSONであると仮定
-                logger.warning(
-                    "JSON markdown block (```json ... ```) not found in the response. Attempting to parse the entire response.")
-                json_str = response_text.strip()  # 前後の空白を除去
-                logger.info(f"Using entire response as JSON: {len(json_str)} chars")
-
-            # 既存のJSON処理コードをそのまま使用
-            # エスケープシーケンスを正規化して修正
-            normalized_json = re.sub(r'\\(?!["\\/bfnrtu])', r'\\\\', json_str)
-            logger.info(f"Normalized JSON string length: {len(normalized_json)}")
-
-            # または別の方法として、すべての不正なエスケープを削除する
-            clean_json = re.sub(r'\\([^"\\/bfnrtu])', r'\1', json_str)
-            logger.info(f"Cleaned JSON string length: {len(clean_json)}")
-
-            # 制御文字を処理
-            control_chars_removed = re.sub(r'[\x00-\x1F\x7F]', '', json_str)
-            logger.info(f"Control characters removed JSON length: {len(control_chars_removed)}")
-
-            output_data = None
-            error_messages = []
-
-            try:
-                # まず正規化されたJSONで試す
-                logger.info("Attempting to parse normalized JSON")
-                output_data = json.loads(normalized_json)
-                logger.info("Successfully parsed normalized JSON")
-            except json.JSONDecodeError as e:
-                error_messages.append(f"Normalized JSON parse error: {str(e)}")
-                logger.warning(f"Failed to parse normalized JSON: {str(e)}")
-
-                # それでも失敗したら、クリーニングされたJSONで試す
-                try:
-                    logger.info("Attempting to parse cleaned JSON")
-                    output_data = json.loads(clean_json)
-                    logger.info("Successfully parsed cleaned JSON")
-                except json.JSONDecodeError as e:
-                    error_messages.append(f"Cleaned JSON parse error: {str(e)}")
-                    logger.warning(f"Failed to parse cleaned JSON: {str(e)}")
-
-                    # 制御文字を削除したJSONで試す
-                    try:
-                        logger.info("Attempting to parse JSON with control characters removed")
-                        output_data = json.loads(control_chars_removed)
-                        logger.info("Successfully parsed JSON with control characters removed")
-                    except json.JSONDecodeError as e:
-                        error_messages.append(f"Control chars removed JSON parse error: {str(e)}")
-                        logger.warning(f"Failed to parse JSON with control characters removed: {str(e)}")
-
-                        # それでも失敗した場合、より積極的な方法で処理
-                        try:
-                            # バックスラッシュと制御文字を全て削除し、文字列リテラルとして解析を試みる
-                            logger.info(
-                                "Attempting aggressive cleaning by removing all backslashes and control characters")
-                            clean_json_aggressive = re.sub(r'[\x00-\x1F\x7F]', '', json_str.replace('\\', ''))
-                            output_data = json.loads(clean_json_aggressive)
-                            logger.info("Successfully parsed aggressively cleaned JSON")
-                        except json.JSONDecodeError as e:
-                            error_messages.append(f"Aggressive clean JSON parse error: {str(e)}")
-                            logger.error(f"All JSON parsing attempts failed. Last error: {str(e)}")
-                            # このポイントで全ての解析が失敗した場合、JSONの一部を表示してデバッグを支援
-                            logger.error(f"JSON string excerpt: {json_str[:200]}...")
-                            raise json.JSONDecodeError(
-                                f"Unable to parse JSON after multiple attempts: {'; '.join(error_messages)}", json_str,
-                                0)
-
-            if output_data is None:
-                raise ValueError("JSON parsing succeeded but produced None result")
-
-            # BlogOutputモデルに変換
-            try:
-                blog_output = BlogOutput(**output_data)
-                logger.info('Parsed BlogOutput: ' + str(blog_output))
-                return _with_sources(blog_output, sources, event_detail)
-            except Exception as validation_error:
-                # Pydanticのバリデーションエラーなど
-                logger.error(f"Failed to create BlogOutput from parsed JSON: {str(validation_error)}")
-                logger.error(f"Parsed data: {output_data}")
-                raise
-
+            blog_output = _parse_blog_completion(completion)
+            return _with_sources(blog_output, sources, event_detail)
         except Exception as process_error:
             # silent failure: 空 BlogOutput を返して呼び出し側のフォールバックに渡す。
             # 既存ログメッセージは互換のため残しつつ silent_failure を追加で発火する。

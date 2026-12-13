@@ -4,7 +4,7 @@
 **vrc-ta-hub** は、VRChat内で開催される技術・学術系イベントの情報を集約・表示するためのDjangoベースのWebアプリケーションです。ユーザーがイベントを見つけたり、Googleカレンダー連携でスケジュールを確認したり、発表などの過去のアーカイブにアクセスしたりするためのハブとして機能します。
 
 ## 技術スタック
-*   **バックエンド:** Python 3.9+, Django 4.2
+*   **バックエンド:** Python 3.12, Django 5.2
 *   **API:** Django REST Framework (DRF), DRF Spectacular (OpenAPI/Swagger)
 *   **データベース:** MySQL (本番環境), SQLite (開発環境)
 *   **フロントエンド:** Django Templates, Bootstrap 5.3

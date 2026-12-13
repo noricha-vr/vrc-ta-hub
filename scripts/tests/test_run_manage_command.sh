@@ -105,6 +105,22 @@ case "$*" in
       printf 'RECORDING_OPT_IN_BACKUP {"communities": {}, "event_details": {}}\n'
       exit 0
     fi
+    if [[ "$MOCK_CASE" == migrations_clean ]]; then
+      printf '[X] event.0001_initial\n[X] event.0002_applied\n'
+      exit 0
+    fi
+    if [[ "$MOCK_CASE" == migrations_pending ]]; then
+      printf '[X] event.0001_initial\n[ ] event.0002_pending\n'
+      exit 0
+    fi
+    if [[ "$MOCK_CASE" == migrations_delayed && "$count" -le 2 ]]; then
+      printf 'Booting container...\n'
+      exit 0
+    fi
+    if [[ "$MOCK_CASE" == migrations_delayed ]]; then
+      printf 'Booting container...\n[X] event.0001_initial\n'
+      exit 0
+    fi
     printf 'RECORDING_OPT_IN_BACKUP {"communities": {}, "event_details": {}}\n変更はありません。\nRECORDING_OPT_IN_DONE dry_run=True\n'
     ;;
   *) exit 99 ;;
@@ -322,5 +338,73 @@ mkdir -p "$JOB_ARGS_LOCK_DIR" && printf '%s\n' "$$" > "$JOB_ARGS_LOCK_DIR/pid"
 apply_case apply_ok 2
 [[ ! -s "$CALLS_FILE" ]] || fail 'apply should stop before gcloud while the lock is held'
 rm -rf "$JOB_ARGS_LOCK_DIR"
+
+# EXPECT_LOG_REGEX: 完了正規表現に一致する行が出るまで待機し、未一致なら exit 2。
+EXPECT_LOG_REGEX='^\[[X ]\]' run_case migrations_delayed 0 showmigrations --plan
+assert_contains "$TMP_DIR/stdout" '[X] event.0001_initial'
+[[ "$(cat "$LOG_COUNT_FILE")" -eq 4 ]] || fail 'EXPECT_LOG_REGEX should wait until regex matches and stabilizes'
+assert_restored
+
+EXPECT_LOG_REGEX='^NO_SUCH_REGEX$' run_case success 2 showmigrations --plan
+assert_contains "$TMP_DIR/stdout" '変更はありません。'
+assert_contains "$TMP_DIR/stderr" '^NO_SUCH_REGEX$'
+assert_restored
+
+# check_pending_migrations.sh: 未適用なし -> exit 0 ("no pending migrations")
+run_pending_case() {
+  export MOCK_CASE="$1"
+  local expected="$2" status=0
+  : > "$CALLS_FILE"
+  printf '0\n' > "$LOG_COUNT_FILE"
+  printf '0\n' > "$WAIT_COUNT_FILE"
+  bash "$REPO_ROOT/scripts/check_pending_migrations.sh" > "$TMP_DIR/pending.stdout" 2> "$TMP_DIR/pending.stderr" || status=$?
+  [[ "$status" -eq "$expected" ]] || fail "check_pending_migrations $MOCK_CASE: expected exit $expected, got $status"
+  TEST_COUNT=$((TEST_COUNT + 1))
+}
+
+run_pending_case migrations_clean 0
+assert_contains "$TMP_DIR/pending.stdout" 'no pending migrations'
+assert_restored
+[[ ! -e "$JOB_ARGS_LOCK_DIR" ]] || fail 'check_pending_migrations clean should release lock'
+
+# check_pending_migrations.sh: 未適用あり -> exit 1 + [ ] 行を出力
+run_pending_case migrations_pending 1
+assert_contains "$TMP_DIR/pending.stdout" 'pending migrations:'
+assert_contains "$TMP_DIR/pending.stdout" '[ ] event.0002_pending'
+assert_restored
+[[ ! -e "$JOB_ARGS_LOCK_DIR" ]] || fail 'check_pending_migrations pending should release lock'
+
+# check_pending_migrations.sh: [X]/[ ] が 0 行（通常ログのみ / 空ログ） -> exit 2
+for scenario in success empty_logs; do
+  run_pending_case "$scenario" 2
+  grep -Fq 'no pending migrations' "$TMP_DIR/pending.stdout" && fail "$scenario must not report no pending migrations"
+  assert_restored
+  [[ ! -e "$JOB_ARGS_LOCK_DIR" ]] || fail "check_pending_migrations $scenario should release lock"
+done
+
+# check_pending_migrations.sh: INT / TERM 受信時に Job 引数を復元してロックを解放する。
+for sig_spec in 'TERM:143' 'INT:130'; do
+  sig="${sig_spec%%:*}"
+  expected_exit="${sig_spec##*:}"
+  export MOCK_CASE=slow_execute
+  : > "$CALLS_FILE"
+  printf '0\n' > "$LOG_COUNT_FILE"
+  printf '0\n' > "$WAIT_COUNT_FILE"
+  # 非対話シェルの `&` は SIGINT を SIG_IGN にするため、SIGINT を既定に戻してから起動する。
+  python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])' \
+    bash "$REPO_ROOT/scripts/check_pending_migrations.sh" > "$TMP_DIR/sig.out" 2>&1 &
+  sig_pid=$!
+  for _ in $(seq 1 50); do
+    [[ -e "$JOB_ARGS_LOCK_DIR/pid" ]] && grep -Fq 'showmigrations' "$CALLS_FILE" && break
+    sleep 0.1
+  done
+  kill "-$sig" "$sig_pid"
+  sig_status=0
+  wait "$sig_pid" || sig_status=$?
+  [[ "$sig_status" -eq "$expected_exit" ]] || fail "check_pending_migrations SIG$sig: expected exit $expected_exit, got $sig_status"
+  assert_restored
+  [[ ! -e "$JOB_ARGS_LOCK_DIR" ]] || fail "check_pending_migrations SIG$sig should release lock"
+  TEST_COUNT=$((TEST_COUNT + 1))
+done
 
 printf 'PASS: run_manage_command.sh (%s cases)\n' "$TEST_COUNT"
