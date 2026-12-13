@@ -38,7 +38,7 @@ trap cleanup EXIT
 trap 'forward_signal INT' INT
 trap 'forward_signal TERM' TERM
 
-EXPECT_LOG_REGEX='^\[[X ]\]' "$SCRIPT_DIR/run_manage_command.sh" showmigrations --plan > "$TMP_OUT" &
+EXPECT_LOG_PREFIX='' EXPECT_LOG_REGEX='^\[[X ]\]' "$SCRIPT_DIR/run_manage_command.sh" showmigrations --plan > "$TMP_OUT" &
 CHILD_PID=$!
 status=0
 wait "$CHILD_PID" || status=$?

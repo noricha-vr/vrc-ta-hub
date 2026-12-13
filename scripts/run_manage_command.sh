@@ -32,7 +32,7 @@ for arg in "$@"; do
 done
 
 command -v gcloud >/dev/null 2>&1 || die 'gcloud CLI not found.'
-# shellcheck source=scripts/job_args_lock.sh
+# shellcheck source=scripts/job_args_lock.sh disable=SC1091
 source "$(dirname "${BASH_SOURCE[0]}")/job_args_lock.sh"
 acquire_job_args_lock || exit 2
 trap release_job_args_lock EXIT
@@ -156,6 +156,9 @@ if [[ -z "$LOG_LINES" ]]; then
   [[ -z "$ARGS_MISMATCH" ]] \
     || printf 'ERROR: %s ran with "%s", not the requested "%s".\n' "$EXECUTION" "${EXECUTION_ARGS:-<unknown>}" "$COMMAND_ARGS" >&2
   expected_desc="${EXPECT_LOG_PREFIX:-${EXPECT_LOG_REGEX:-output}}"
+  if [[ -n "$EXPECT_LOG_PREFIX" && -n "$EXPECT_LOG_REGEX" ]]; then
+    expected_desc="$EXPECT_LOG_PREFIX and $EXPECT_LOG_REGEX"
+  fi
   die "Command output in logs for $EXECUTION was empty, still changing, or missing ${expected_desc}."
 fi
 printf '%s\n' "$LOG_LINES"
