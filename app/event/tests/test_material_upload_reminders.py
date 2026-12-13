@@ -15,6 +15,7 @@ from community.models import BotInstallation, Community
 from event.material_upload_reminders import (
     MATERIAL_UPLOAD_HISTORY_URL,
     MaterialReminderDecision,
+    OpenRouterMaterialReminderDecisionService,
     _send_material_upload_reminder_discord_dm,
     parse_material_reminder_decision,
     send_material_upload_reminders,
@@ -500,6 +501,33 @@ class MaterialReminderDecisionParseTest(TestCase):
 
         self.assertFalse(decision.should_send)
         self.assertEqual(decision.matched_intent, "no_public_material_or_video")
+
+    def test_history_url_uses_build_site_url(self):
+        self.assertEqual(MATERIAL_UPLOAD_HISTORY_URL, build_site_url("/event/detail/history/"))
+
+    @patch.dict("os.environ", {"OPENROUTER_API_KEY": "test-key"}, clear=False)
+    @patch("event.material_upload_reminders.OpenAI")
+    def test_openrouter_service_normalizes_model_and_parses_decision(self, mock_openai_cls):
+        mock_client = Mock()
+        mock_choice = Mock()
+        mock_choice.message.content = (
+            '{"shouldSend": true, "confidence": "high", "reason": "ok", "matchedIntent": "none"}'
+        )
+        mock_client.chat.completions.create.return_value.choices = [mock_choice]
+        mock_openai_cls.return_value = mock_client
+
+        service = OpenRouterMaterialReminderDecisionService(model_name="google/gemini-2.5-flash:free")
+        decision = service.decide("備考テキスト")
+
+        self.assertTrue(decision.should_send)
+        self.assertEqual(
+            mock_client.chat.completions.create.call_args.kwargs["model"],
+            "google/gemini-2.5-flash",
+        )
+        self.assertEqual(
+            mock_openai_cls.call_args.kwargs["api_key"],
+            "test-key",
+        )
 
 
 @override_settings(REQUEST_TOKEN="test-token")

@@ -11,6 +11,7 @@ from django.conf import settings
 from openai import OpenAI
 from pydantic import BaseModel, Field
 
+from ta_hub.llm_client import build_openai_compatible_client, normalize_llm_model_name
 from website.constants import OPENROUTER_BASE_URL, build_openrouter_extra_headers
 
 logger = logging.getLogger(__name__)
@@ -74,11 +75,11 @@ class OpenAICompatibleEventDateLlmService:
         if not api_key:
             raise ValueError(f"{self.config.api_key_env} is required for {self.config.provider}")
 
-        client_kwargs = {"api_key": api_key}
-        if self.config.base_url:
-            client_kwargs["base_url"] = self.config.base_url
-
-        client = OpenAI(**client_kwargs)
+        client = build_openai_compatible_client(
+            api_key=api_key,
+            base_url=self.config.base_url,
+            client_cls=OpenAI,
+        )
         completion = client.chat.completions.create(
             extra_headers=self.config.extra_headers,
             model=self.config.model_name,
@@ -218,6 +219,4 @@ def extract_event_dates(text: str) -> list[date]:
 def _normalize_gemini_model_name(model_name: str) -> str:
     if model_name.startswith("google/"):
         model_name = model_name.split("/", 1)[1]
-    if ":" in model_name:
-        model_name = model_name.split(":", 1)[0]
-    return model_name
+    return normalize_llm_model_name(model_name)

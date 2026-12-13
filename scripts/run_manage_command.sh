@@ -11,6 +11,8 @@ WAIT_RETRIES="${WAIT_RETRIES:-360}"
 WAIT_INTERVAL_SEC="${WAIT_INTERVAL_SEC:-10}"
 # 指定すると、この文字列で始まる行がログに現れるまで成功にしない（コマンドの完了の印）
 EXPECT_LOG_PREFIX="${EXPECT_LOG_PREFIX:-}"
+# 指定すると、この拡張正規表現に一致する行がログに現れるまで成功にしない（コマンドの完了の印）
+EXPECT_LOG_REGEX="${EXPECT_LOG_REGEX:-}"
 
 die() {
   printf 'ERROR: %s\n' "$*" >&2
@@ -126,11 +128,20 @@ for ((attempt = 1; attempt <= LOG_RETRIES; attempt++)); do
       --format='value(textPayload)' 2>/dev/null || true
   )"
   if [[ -n "$LOG_LINES" && "$LOG_LINES" == "$PREVIOUS" ]]; then
-    [[ -z "$EXPECT_LOG_PREFIX" ]] && break
-    has_marker=''
-    while IFS= read -r line; do
-      [[ "$line" != "$EXPECT_LOG_PREFIX"* ]] || has_marker=1
-    done <<< "$LOG_LINES"
+    has_marker=1
+    if [[ -n "$EXPECT_LOG_PREFIX" ]]; then
+      has_marker=''
+      while IFS= read -r line; do
+        [[ "$line" != "$EXPECT_LOG_PREFIX"* ]] || has_marker=1
+      done <<< "$LOG_LINES"
+    fi
+    if [[ -n "$has_marker" && -n "$EXPECT_LOG_REGEX" ]]; then
+      if printf '%s\n' "$LOG_LINES" | grep -E -- "$EXPECT_LOG_REGEX" >/dev/null; then
+        has_marker=1
+      else
+        has_marker=''
+      fi
+    fi
     [[ -z "$has_marker" ]] || break
   fi
   PREVIOUS="$LOG_LINES"
@@ -144,7 +155,8 @@ if [[ -z "$LOG_LINES" ]]; then
   [[ -z "$PREVIOUS" ]] || printf '%s\n' "$PREVIOUS"
   [[ -z "$ARGS_MISMATCH" ]] \
     || printf 'ERROR: %s ran with "%s", not the requested "%s".\n' "$EXECUTION" "${EXECUTION_ARGS:-<unknown>}" "$COMMAND_ARGS" >&2
-  die "Command output in logs for $EXECUTION was empty, still changing, or missing ${EXPECT_LOG_PREFIX:-output}."
+  expected_desc="${EXPECT_LOG_PREFIX:-${EXPECT_LOG_REGEX:-output}}"
+  die "Command output in logs for $EXECUTION was empty, still changing, or missing ${expected_desc}."
 fi
 printf '%s\n' "$LOG_LINES"
 [[ -z "$ARGS_MISMATCH" ]] \

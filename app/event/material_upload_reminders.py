@@ -22,12 +22,17 @@ from openai import OpenAI
 from pydantic import BaseModel, Field, ValidationError
 
 from event.models import EventDetail, MaterialUploadReminderLog
+from ta_hub.llm_client import (
+    build_openai_compatible_client,
+    close_db_connections_if_safe,
+    normalize_llm_model_name,
+)
 from website.constants import OPENROUTER_BASE_URL, build_openrouter_extra_headers, build_site_url
 from website.discord_delivery import post_discord_dm, select_community_discord_delivery
 
 logger = logging.getLogger(__name__)
 
-MATERIAL_UPLOAD_HISTORY_URL = "https://vrc-ta-hub.com/event/detail/history/"
+MATERIAL_UPLOAD_HISTORY_URL = build_site_url("/event/detail/history/")
 DEFAULT_MATERIAL_REMINDER_MODEL = "google/gemini-2.5-flash-lite-preview-06-17"
 MATERIAL_REMINDER_SYSTEM_PROMPT = """
 あなたは発表後の資料アップロード依頼メールを送ってよいか判定する運営補助です。
@@ -91,12 +96,18 @@ class OpenRouterMaterialReminderDecisionService:
         if not api_key:
             raise ValueError("OPENROUTER_API_KEY is required for material reminder decision")
 
-        model_name = self.model_name.split(":", 1)[0]
-        if not any(connection.in_atomic_block for connection in connections.all()):
-            connections.close_all()
+        model_name = normalize_llm_model_name(self.model_name)
+        close_db_connections_if_safe(
+            connections_handler=connections,
+            close_connections=connections.close_all,
+        )
 
         try:
-            client = OpenAI(base_url=OPENROUTER_BASE_URL, api_key=api_key)
+            client = build_openai_compatible_client(
+                api_key=api_key,
+                base_url=OPENROUTER_BASE_URL,
+                client_cls=OpenAI,
+            )
             response = client.chat.completions.create(
                 extra_headers=build_openrouter_extra_headers(),
                 model=model_name,
@@ -123,7 +134,7 @@ def parse_material_reminder_decision(text: str) -> MaterialReminderDecision:
 
     try:
         payload = json.loads(text[json_start:json_end])
-        return MaterialReminderDecision.parse_obj(payload)
+        return MaterialReminderDecision.model_validate(payload)
     except (json.JSONDecodeError, ValidationError) as exc:
         raise ValueError("LLM decision JSON is invalid") from exc
 

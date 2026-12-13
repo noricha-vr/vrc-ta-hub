@@ -28,6 +28,11 @@ from django.db import connections
 from openai import OpenAI
 
 from ta_hub.libs import cloudflare_image_url
+from ta_hub.llm_client import (
+    build_openai_compatible_client,
+    close_db_connections_if_safe,
+    normalize_llm_model_name,
+)
 from twitter.generators.common import (  # noqa: F401
     BODY_LINE_CONSTRAINT,
     LLM_TEMPERATURE,
@@ -96,14 +101,20 @@ def _call_llm(system_prompt: str, user_prompt: str) -> str | None:
         logger.error("OPENROUTER_API_KEY is not set")
         return None
 
-    model = os.environ.get("GEMINI_MODEL", "google/gemini-2.5-flash-lite-preview-06-17")
-    if ":" in model:
-        model = model.split(":")[0]
+    model = normalize_llm_model_name(
+        os.environ.get("GEMINI_MODEL", "google/gemini-2.5-flash-lite-preview-06-17")
+    )
 
     try:
-        if not any(connection.in_atomic_block for connection in connections.all()):
-            connections.close_all()
-        client = OpenAI(base_url=OPENROUTER_BASE_URL, api_key=api_key)
+        close_db_connections_if_safe(
+            connections_handler=connections,
+            close_connections=connections.close_all,
+        )
+        client = build_openai_compatible_client(
+            api_key=api_key,
+            base_url=OPENROUTER_BASE_URL,
+            client_cls=OpenAI,
+        )
         response = client.chat.completions.create(
             extra_headers=build_openrouter_extra_headers(),
             model=model,
