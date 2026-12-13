@@ -12,20 +12,26 @@ if [ -f "$ENV_FILE" ]; then
   cr="$(printf '\r')"
   while IFS= read -r line || [ -n "$line" ]; do
     line="${line%"$cr"}"
-    trimmed="$(printf '%s\n' "$line" | sed 's/^[[:space:]]*//')"
+    trimmed="$(printf '%s\n' "$line" | LC_ALL=C sed 's/^[[:space:]]*//')"
     case "$trimmed" in
       ''|'#'*) continue ;;
     esac
     case "$trimmed" in
-      export[[:space:]]*) trimmed="$(printf '%s\n' "$trimmed" | sed 's/^export[[:space:]]*//')" ;;
+      export[[:space:]]*) trimmed="$(printf '%s\n' "$trimmed" | LC_ALL=C sed 's/^export[[:space:]]*//')" ;;
     esac
     case "$trimmed" in
       *=*)
         key="${trimmed%%=*}"
         value="${trimmed#*=}"
-        key="$(printf '%s\n' "$key" | sed 's/[[:space:]]*$//')"
+        key="$(printf '%s\n' "$key" | LC_ALL=C sed 's/[[:space:]]*$//')"
         case "$key" in
           ''|[0-9]*|*[!A-Za-z0-9_]*) continue ;;
+        esac
+        value="$(printf '%s\n' "$value" | LC_ALL=C sed 's/^[[:blank:]]*//; s/[[:blank:]]*$//')"
+        case "$value" in
+          \"*) value="$(printf '%s\n' "$value" | LC_ALL=C sed 's/^\("[^"]*"\)[[:blank:]][[:blank:]]*#.*$/\1/')" ;;
+          \'*) value="$(printf '%s\n' "$value" | LC_ALL=C sed "s/^\('[^']*'\)[[:blank:]][[:blank:]]*#.*$/\1/")" ;;
+          *) value="$(printf '%s\n' "$value" | LC_ALL=C sed 's/[[:blank:]][[:blank:]]*#.*$//; s/[[:blank:]]*$//')" ;;
         esac
         case "$value" in
           \"*\")

@@ -15,6 +15,7 @@ WEEKLY_TIMETABLE_TEMPLATE = TA_HUB_DIR / "templates" / "ta_hub" / "includes" / "
 
 EXTRACTED_ASSETS = (
     "ta_hub/css/index.css",
+    "ta_hub/js/index.js",
     "ta_hub/js/index_page.js",
     "ta_hub/css/weekly_timetable.css",
     "ta_hub/js/weekly_timetable.js",
@@ -56,6 +57,7 @@ class IndexAndWeeklyTimetableStaticAssetsTest(SimpleTestCase):
         self.assertLess(html.index(index_js_tag), html.index(calendar_js_tag))
         self.assertLess(html.index(calendar_js_tag), html.index(index_page_js_tag))
         self.assertNotIn("<style>", html)
+        self.assertNotIn("<script>", html)
 
     def test_weekly_timetable_template_loads_static_and_preserves_order(self):
         html = WEEKLY_TIMETABLE_TEMPLATE.read_text(encoding="utf-8")

@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# sh から起動された場合も Bash の通常モードで関数への一時環境変数を扱う。
+if [ -z "${BASH_VERSION:-}" ] || (set -o | grep -Eq '^posix[[:space:]]+on$'); then
+  exec bash "$0" "$@"
+fi
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -218,6 +222,7 @@ assert_contains "$TMP_DIR/stdout" '変更はありません。'
 assert_contains "$TMP_DIR/stderr" 'job-execution-this-call'
 assert_restored
 
+# shellcheck disable=SC2016
 for value in 'a[$(touch "$TMP_DIR/injected")]' '-1' '1e9' '08'; do
   LOG_RETRIES="$value" run_case success 2 showmigrations --plan
   [[ ! -s "$CALLS_FILE" ]] || fail "Invalid LOG_RETRIES should fail before gcloud: $value"
@@ -350,6 +355,11 @@ assert_contains "$TMP_DIR/stdout" '変更はありません。'
 assert_contains "$TMP_DIR/stderr" '^NO_SUCH_REGEX$'
 assert_restored
 
+EXPECT_LOG_PREFIX='MISSING_PREFIX' EXPECT_LOG_REGEX='MISSING_REGEX' run_case success 2 showmigrations --plan
+assert_contains "$TMP_DIR/stderr" 'MISSING_PREFIX'
+assert_contains "$TMP_DIR/stderr" 'MISSING_REGEX'
+assert_restored
+
 # check_pending_migrations.sh: 未適用なし -> exit 0 ("no pending migrations")
 run_pending_case() {
   export MOCK_CASE="$1"
@@ -362,7 +372,7 @@ run_pending_case() {
   TEST_COUNT=$((TEST_COUNT + 1))
 }
 
-run_pending_case migrations_clean 0
+EXPECT_LOG_PREFIX='UNRELATED_PREFIX' run_pending_case migrations_clean 0
 assert_contains "$TMP_DIR/pending.stdout" 'no pending migrations'
 assert_restored
 [[ ! -e "$JOB_ARGS_LOCK_DIR" ]] || fail 'check_pending_migrations clean should release lock'
