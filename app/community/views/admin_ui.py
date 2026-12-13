@@ -32,6 +32,7 @@ def settings_display(context, community, request):
     """設定と旧編集 URL で同じまとまり・保存バーを使う。"""
     if 'form' not in context:
         context['form'] = CommunityUpdateForm(instance=community)
+    context['community_update_url'] = reverse('community:update')
     context['is_owner'] = community.is_owner(request.user)
     context['can_manage_bot'] = community.is_manager(request.user)
     context['bot_install_enabled'] = bot_install_enabled()

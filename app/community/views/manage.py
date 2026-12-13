@@ -7,7 +7,7 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import DataError, transaction
 from django.shortcuts import get_object_or_404, redirect, render
-from django.urls import reverse_lazy
+from django.urls import reverse, reverse_lazy
 from django.views import View
 from django.views.generic import UpdateView, CreateView, ListView
 
@@ -28,6 +28,7 @@ from ..forms import CommunitySearchForm, CommunityUpdateForm, CommunityCreateFor
 from ..libs import get_join_type
 from ..constants import WEEKDAY_CHOICES
 from ..models import Community
+from ..services import activate_community
 from .admin_ui import settings_display
 
 logger = logging.getLogger(__name__)
@@ -43,9 +44,14 @@ class CommunityUpdateView(LoginRequiredMixin, AuthenticatedForbiddenMixin, Updat
         community = self.get_object()
         if community is None:
             return False
+        if 'pk' in self.kwargs and self.request.user.is_superuser:
+            return True
         return community.can_edit(self.request.user)
 
     def get_object(self, queryset=None):
+        if 'pk' in self.kwargs:
+            return get_object_or_404(Community, pk=self.kwargs['pk'])
+
         # セッションからactive_community_idを取得
         community_id = self.request.session.get('active_community_id')
         if community_id:
@@ -62,7 +68,38 @@ class CommunityUpdateView(LoginRequiredMixin, AuthenticatedForbiddenMixin, Updat
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        return settings_display(context, self.object, self.request)
+        settings_display(context, self.object, self.request)
+        is_community_member = self.object.can_edit(self.request.user)
+        if (
+            'pk' in self.kwargs
+            and is_community_member
+            and not self.object.is_ended
+            and self.request.headers.get('Sec-Fetch-Site') != 'cross-site'
+        ):
+            activate_community(self.request.session, self.request.user, self.object.pk)
+
+        session_matches = self.request.session.get('active_community_id') == self.object.pk
+        context['is_superuser_only_edit'] = (
+            not is_community_member
+            or self.object.is_ended
+            or ('pk' in self.kwargs and not session_matches)
+        )
+        context['community_update_url'] = (
+            reverse('community:update_community', args=[self.object.pk])
+            if 'pk' in self.kwargs else reverse('community:update')
+        )
+        if context['is_superuser_only_edit']:
+            context['save_actions'] = [
+                {'form_id': 'community-form', 'scope': '集会情報', 'label': '集会情報を保存'},
+            ]
+        return context
+
+    def get_success_url(self):
+        if self.object.can_edit(self.request.user) and not self.object.is_ended:
+            if 'pk' in self.kwargs:
+                activate_community(self.request.session, self.request.user, self.object.pk)
+            return reverse('community:settings')
+        return reverse('community:detail', args=[self.object.pk])
 
     def form_valid(self, form):
         try:

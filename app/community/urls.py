@@ -52,6 +52,7 @@ urlpatterns = [
     path('settings/', CommunitySettingsView.as_view(), name='settings'),
     path('<int:pk>/', CommunityDetailView.as_view(), name='detail'),
     path('update/', CommunityUpdateView.as_view(), name='update'),
+    path('<int:pk>/update/', CommunityUpdateView.as_view(), name='update_community'),
     path('create/', CommunityCreateView.as_view(), name='create'),
     path('accept/<int:pk>/', AcceptView.as_view(), name='accept'),
     path('reject/<int:pk>/', RejectView.as_view(), name='reject'),

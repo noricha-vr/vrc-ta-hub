@@ -188,8 +188,8 @@ class CommunityDetailView(DetailView):
 
     def get_queryset(self):
         queryset = super().get_queryset()
-        # 承認済み以外はsuperuserのみ閲覧可
-        if self.request.user.is_superuser:
+        # 承認済み以外は運営スタッフ・管理者のみ閲覧可
+        if self.request.user.is_superuser or self.request.user.is_staff:
             return queryset
         return queryset.filter(status='approved')
 

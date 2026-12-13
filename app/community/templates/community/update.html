@@ -4,26 +4,38 @@
 {% if is_reopening %}{% include 'ta_hub/admin/includes/page_header.html' with title='集会の再開' target=community.name only %}
 {% else %}{% include 'ta_hub/admin/includes/page_header.html' with title='集会情報の編集' target=community.name only %}{% endif %}
 {% endblock %}
-{% block admin_breadcrumbs %}{% if is_reopening %}{% include 'community/includes/admin_breadcrumbs.html' with label='集会の再開' %}{% else %}{{ block.super }}{% endif %}{% endblock %}
-{% block admin_subnav %}{% if not is_reopening %}{{ block.super }}{% endif %}{% endblock %}
+{% block admin_breadcrumbs %}{% if is_superuser_only_edit %}
+<nav aria-label="パンくず"><ol class="breadcrumb">
+<li class="breadcrumb-item"><a href="{% url 'community:detail' community.pk %}">{{ community.name }}</a></li>
+<li class="breadcrumb-item active" aria-current="page">集会情報の編集</li>
+</ol></nav>
+{% elif is_reopening %}{% include 'community/includes/admin_breadcrumbs.html' with label='集会の再開' %}{% else %}{{ block.super }}{% endif %}{% endblock %}
+{% block admin_subnav %}{% if not is_reopening and not is_superuser_only_edit %}{{ block.super }}{% endif %}{% endblock %}
 {% block admin_attention %}
 {% if is_reopening %}
 <div class="action-required mb-4" role="note">
 {% if community.is_ended %}<p>{{ community.end_at|date:'Y年n月j日' }}に終了した集会です。</p>{% else %}<p>{{ community.end_at|date:'Y年n月j日' }}の終了予定を取り消します。</p>{% endif %}
 <p class="mb-0">保存すると、情報の更新と再開が同時に反映されます。以前の開催周期・曜日は未設定に戻ります。削除済みの開催予定・定期イベントは自動復元されません。再開後に初回開催日・開催時間・開催周期を登録してください。</p>
 </div>
-{% else %}{{ block.super }}{% endif %}
+{% elif not is_superuser_only_edit %}{{ block.super }}{% endif %}
 {% endblock %}
-{% block admin_toc %}{% if not is_reopening %}{{ block.super }}{% endif %}{% endblock %}
+{% block admin_toc %}{% if not is_reopening and not is_superuser_only_edit %}{{ block.super }}{% endif %}{% endblock %}
 {% block admin_content %}
-{% if is_reopening %}
+{% if is_superuser_only_edit %}
+<form id="community-form" data-admin-dirty method="post" action="{{ community_update_url }}" enctype="multipart/form-data">
+{% csrf_token %}{% include 'community/includes/settings_community_fields.html' %}
+</form>
+{% elif is_reopening %}
 <form id="community-form" data-admin-dirty method="post" enctype="multipart/form-data">
 {% csrf_token %}{% include 'community/includes/community_fields.html' %}
 </form>
 {% else %}{{ block.super }}{% endif %}
 {% endblock %}
 {% block admin_action_bar %}
-{% if is_reopening %}
+{% if is_superuser_only_edit %}
+{% url 'community:detail' community.pk as return_url %}
+{% include 'ta_hub/admin/includes/action_bar.html' with actions=save_actions cancel_url=return_url only %}
+{% elif is_reopening %}
 {% url 'account:settings' as return_url %}
 {% include 'ta_hub/admin/includes/action_bar.html' with actions=save_actions cancel_url=return_url only %}
 {% else %}{{ block.super }}{% endif %}

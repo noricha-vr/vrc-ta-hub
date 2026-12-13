@@ -7,7 +7,8 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.generic import ListView
 
-from community.services import activate_community
+from community.models import Community
+from community.services import ActivationError, activate_community
 from event.models import Event, EventDetail
 from event.services.detail_duplicates import find_same_theme_details
 from event_calendar.calendar_utils import create_calendar_entry_url
@@ -24,6 +25,8 @@ class EventMyList(LoginRequiredMixin, ListView):
     paginate_by = 20
     # 常に表示する未来のイベント数。それより先は「もっと見る」で開く
     VISIBLE_FUTURE_EVENTS = 2
+
+    _override_community = None
 
     def _get_user_communities(self):
         """ユーザーが管理者である集会のID一覧を取得する"""
@@ -49,16 +52,27 @@ class EventMyList(LoginRequiredMixin, ListView):
             return
 
         # 受理条件の判定と session 更新は community.services が正本
-        activate_community(self.request.session, self.request.user, raw_community_id)
+        result = activate_community(self.request.session, self.request.user, raw_community_id)
+        if (
+            not result.is_accepted
+            and result.error == ActivationError.NOT_A_MEMBER
+            and self.request.user.is_superuser
+        ):
+            candidate = Community.objects.filter(pk=int(raw_community_id)).first()
+            if candidate is not None and not candidate.is_ended:
+                self._override_community = candidate
 
     def get(self, request, *args, **kwargs):
         # get_queryset / get_context_data の双方が更新後のセッションを読むよう、
         # 一覧の組み立て前にアクティブな集会を確定させる。
+        self._override_community = None
         self._apply_community_query_param()
         return super().get(request, *args, **kwargs)
 
     def _get_active_community(self):
         """アクティブな集会を取得する"""
+        if self._override_community is not None:
+            return self._override_community
         active_community_id = self.request.session.get('active_community_id')
         if active_community_id:
             membership = self.request.user.community_memberships.filter(
@@ -95,7 +109,10 @@ class EventMyList(LoginRequiredMixin, ListView):
             warnings.append({
                 'type': 'warning',
                 'message': 'ポスター画像が設定されていません。ポスター画像を設定しないと、集会一覧やトップページにイベントが表示されません。',
-                'link': reverse('community:update'),
+                'link': (
+                    reverse('community:update_community', args=[community.pk])
+                    if self._override_community is not None else reverse('community:update')
+                ),
                 'link_text': '設定する'
             })
 
@@ -108,7 +125,10 @@ class EventMyList(LoginRequiredMixin, ListView):
             warnings.append({
                 'type': 'info',
                 'message': '今後のイベントが登録されていません。',
-                'link': reverse('event:calendar_create'),
+                'link': (
+                    None if self._override_community is not None
+                    else reverse('event:calendar_create')
+                ),
                 'link_text': 'イベントを登録'
             })
 
@@ -130,6 +150,8 @@ class EventMyList(LoginRequiredMixin, ListView):
 
     def _get_target_community_ids(self):
         """一覧の対象にする集会ID（アクティブな集会があればそれだけ）"""
+        if self._override_community is not None:
+            return [self._override_community.pk]
         user_community_ids = self._get_user_communities()
         active_community_id = self.request.session.get('active_community_id')
         if active_community_id and active_community_id in user_community_ids:
@@ -330,6 +352,7 @@ class EventMyList(LoginRequiredMixin, ListView):
 
         # コミュニティ情報を取得（アクティブな集会）
         active_community = self._get_active_community()
+        context['is_override_community'] = self._override_community is not None
         context['community'] = active_community
         context['active_community'] = active_community
 
@@ -620,6 +643,9 @@ class EventMyList(LoginRequiredMixin, ListView):
             'button_icon': button_icon,
             'has_participation': has_participation,
             # 申込・参加状況のページは集会の選択が前提なので、所属が無ければ出さない
-            'show_participation_link': community is not None and not registration_closed,
+            'show_participation_link': (
+                community is not None and not registration_closed
+                and self._override_community is None
+            ),
             'is_vket_admin': is_vket_admin,
         }
