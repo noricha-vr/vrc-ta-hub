@@ -310,3 +310,16 @@ def make_youtube_video_analytics(*, video_id='abcdefghijk', date=None, **extra):
     return YouTubeVideoAnalytics.objects.create(
         video_id=video_id, date=date or timezone.localdate() - timedelta(days=1), **extra,
     )
+
+
+def make_test_image(name: str = 'test.jpg', size: tuple[int, int] = (100, 100), color: str = 'red'):
+    """テスト用の JPEG 画像ファイル（SimpleUploadedFile）を生成する。"""
+    from io import BytesIO
+    from PIL import Image
+    from django.core.files.uploadedfile import SimpleUploadedFile
+
+    image = Image.new('RGB', size, color=color)
+    buffer = BytesIO()
+    image.save(buffer, format='JPEG')
+    buffer.seek(0)
+    return SimpleUploadedFile(name=name, content=buffer.read(), content_type='image/jpeg')
