@@ -5,7 +5,11 @@
 {% block admin_classes %}mylist{% endblock %}
 
 {% block admin_header %}
+    {% if is_override_community %}
+    {% include 'ta_hub/admin/includes/page_header.html' with subtitle='管理者として閲覧中' title='イベント管理' target=community.name actions_template='event/includes/my_list_header_actions.html' %}
+    {% else %}
     {% include 'ta_hub/admin/includes/page_header.html' with subtitle='' title='イベント管理' target=active_community.name switcher_template='ta_hub/admin/includes/community_switcher.html' actions_template='event/includes/my_list_header_actions.html' %}
+    {% endif %}
 {% endblock %}
 {% block admin_subnav %}
     {% include 'ta_hub/admin/includes/subnav.html' with label='集会管理' links_template='event/includes/my_list_nav_links.html' %}
@@ -108,7 +112,7 @@
                                     {% if event.calendar_url %}
                                         {% if event.calendar_configured %}
                                         <a href="{{ event.calendar_url }}" class="btn btn-sm btn-outline-secondary">VRCイベントカレンダーに投稿</a>
-                                        {% else %}
+                                        {% elif not is_override_community %}
                                         {# カレンダー設定はセッションの集会を対象にするため、切り替えてから設定画面へ移る #}
                                         <form method="post" action="{% url 'community:switch' %}" class="d-inline">
                                             {% csrf_token %}
@@ -170,7 +174,7 @@
                                     </div>
                                     <div class="presentation-actions">
                                         {% if detail.status == 'draft' %}
-                                            {% if detail.vket_collaboration_id %}<a href="{% url 'vket:apply' detail.vket_collaboration_id %}" class="btn btn-sm btn-outline-secondary">Vket 参加を編集</a>{% endif %}
+                                            {% if detail.vket_collaboration_id and not is_override_community %}<a href="{% url 'vket:apply' detail.vket_collaboration_id %}" class="btn btn-sm btn-outline-secondary">Vket 参加を編集</a>{% endif %}
                                         {% else %}
                                         {% if detail.status == 'pending' %}
                                         <button type="button" class="btn btn-sm btn-outline-success" data-bs-toggle="modal" data-bs-target="#approveModal{{ detail.pk }}">承認</button>
@@ -241,7 +245,7 @@
             </button>
             {% endif %}
         {% empty %}
-            <div class="alert alert-secondary" role="alert">イベントがありません。{% if community %}「イベント登録」を行ってください。{% endif %}</div>
+            <div class="alert alert-secondary" role="alert">イベントがありません。{% if community and not is_override_community %}「イベント登録」を行ってください。{% endif %}</div>
         {% endfor %}
 
         {% include "ta_hub/pagination.html" %}

@@ -20,7 +20,7 @@
 </nav></aside>
 {% endblock %}
 {% block admin_content %}
-<form id="community-form" data-admin-dirty method="post" action="{% url 'community:update' %}" enctype="multipart/form-data">
+<form id="community-form" data-admin-dirty method="post" action="{{ community_update_url }}" enctype="multipart/form-data">
 {% csrf_token %}{% include 'community/includes/settings_community_fields.html' %}
 </form>
 <section class="admin-card" id="applications">
@@ -142,7 +142,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
     const bar = root.querySelector('[data-admin-action-bar]');
     if (!bar) return;
-    {% if is_reopening %}return;{% endif %}
+    {% if is_reopening or is_superuser_only_edit %}return;{% endif %}
     // 変更のあるまとまりだけ保存ボタンを表示する。Webhook を変更しない送信は行わない。
     bar.querySelectorAll('button[form]').forEach(function (button) {
         const form = document.getElementById(button.getAttribute('form'));

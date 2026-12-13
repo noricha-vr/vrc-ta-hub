@@ -2,6 +2,8 @@
 
 from datetime import time, timedelta
 
+from bs4 import BeautifulSoup
+
 from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -13,6 +15,7 @@ from tests.factories import (
     make_community,
     make_community_member,
     make_event,
+    make_event_detail,
     make_user,
 )
 from vket.models import VketCollaboration, VketParticipation
@@ -563,3 +566,94 @@ class EventMyListCommunityQueryParamTest(TestCase):
         )
         for event in response.context['events']:
             self.assertEqual(event.community_id, self.community_b.id)
+
+    def test_superuser_views_foreign_events_without_switching_session(self):
+        """管理者の対象指定は自分の集会の操作先を変更しない。"""
+        self.user.is_superuser = True
+        self.user.save(update_fields=['is_superuser'])
+        today = timezone.localdate()
+        future = make_event(self.foreign_community, event_date=today + timedelta(days=1))
+        collaboration = VketCollaboration.objects.create(
+            slug='foreign-view', name='対象集会のコラボ',
+            period_start=today + timedelta(days=14),
+            period_end=today + timedelta(days=21),
+            registration_deadline=today + timedelta(days=5),
+            lt_deadline=today + timedelta(days=10),
+            phase=VketCollaboration.Phase.ENTRY_OPEN,
+        )
+        make_event_detail(future, status='draft')
+        VketParticipation.objects.create(
+            collaboration=collaboration, community=self.foreign_community, published_event=future,
+        )
+        response = self.client.get(reverse('event:my_list'), {'community': self.foreign_community.pk})
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context['is_override_community'])
+        self.assertEqual(response.context['community'], self.foreign_community)
+        self.assertEqual({event.pk for event in response.context['events']},
+                         {self.foreign_event.pk, future.pk})
+        self.assertEqual(self.client.session['active_community_id'], self.community_a.pk)
+        self.assertContains(response, '管理者として閲覧中')
+        soup = BeautifulSoup(response.content, 'html.parser')
+        settings_link = soup.find('a', string='集会設定')
+        self.assertEqual(settings_link['href'],
+                         reverse('community:update_community', args=[self.foreign_community.pk]))
+        self.assertIsNone(soup.select_one('form[action="' + reverse('community:switch') + '"]'))
+        self.assertIsNone(soup.select_one('a[href="' + reverse('event:calendar_create') + '"]'))
+        self.assertNotContains(response, '管理中の集会')
+        for route in ('vket:apply', 'vket:status'):
+            self.assertIsNone(soup.find('a', href=reverse(route, args=[collaboration.pk])))
+        poster_warning = next(w for w in response.context['warnings'] if w['type'] == 'warning')
+        self.assertEqual(poster_warning['link'],
+                         reverse('community:update_community', args=[self.foreign_community.pk]))
+
+    def test_superuser_foreign_empty_list_has_no_session_dependent_create_link(self):
+        self.user.is_superuser = True
+        self.user.save(update_fields=['is_superuser'])
+        response = self.client.get(reverse('event:my_list'), {'community': self.foreign_community.pk})
+        info_warning = next(w for w in response.context['warnings'] if w['type'] == 'info')
+        self.assertIsNone(info_warning['link'])
+        self.assertNotContains(response, reverse('event:calendar_create'))
+        self.assertEqual(self.client.session['active_community_id'], self.community_a.pk)
+
+    def test_staff_cannot_override_foreign_community(self):
+        self.user.is_staff = True
+        self.user.save(update_fields=['is_staff'])
+        self.test_foreign_community_is_ignored()
+
+    def test_superuser_cross_site_foreign_community_is_ignored(self):
+        self.user.is_superuser = True
+        self.user.save(update_fields=['is_superuser'])
+        response = self.client.get(
+            reverse('event:my_list'), {'community': self.foreign_community.pk},
+            headers={'sec-fetch-site': 'cross-site'},
+        )
+        self.assertFalse(response.context['is_override_community'])
+        self.assertEqual(response.context['active_community'], self.community_a)
+        self.assertNotIn(self.foreign_event, response.context['events'])
+        self.assertEqual(self.client.session['active_community_id'], self.community_a.pk)
+
+    def test_superuser_ended_membership_does_not_become_override(self):
+        self.user.is_superuser = True
+        self.user.save(update_fields=['is_superuser'])
+        self.test_ended_community_is_ignored()
+
+    def test_superuser_ended_foreign_community_is_ignored(self):
+        self.user.is_superuser = True
+        self.user.save(update_fields=['is_superuser'])
+        self.foreign_community.end_at = timezone.localdate() - timedelta(days=1)
+        self.foreign_community.save(update_fields=['end_at'])
+        response = self.client.get(reverse('event:my_list'), {'community': self.foreign_community.pk})
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.context['is_override_community'])
+        self.assertEqual(response.context['active_community'], self.community_a)
+        self.assertNotIn(self.foreign_event, response.context['events'])
+        self.assertEqual(self.client.session['active_community_id'], self.community_a.pk)
+
+    def test_superuser_foreign_empty_community_does_not_suggest_hidden_registration(self):
+        self.user.is_superuser = True
+        self.user.save(update_fields=['is_superuser'])
+        self.foreign_event.delete()
+        response = self.client.get(reverse('event:my_list'), {'community': self.foreign_community.pk})
+        self.assertContains(response, 'イベントがありません。')
+        self.assertNotContains(response, '「イベント登録」を行ってください。')
+        self.assertNotContains(response, reverse('event:calendar_create'))

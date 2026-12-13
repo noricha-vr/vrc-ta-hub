@@ -74,10 +74,10 @@
                             <h1 class="fs-2 fw-bold mb-0">{{ community.name }}</h1>
                             {% if request.user.is_superuser or is_owner %}
                                 <div class="d-flex gap-2">
-                                    <a href="{% url 'community:update' %}" class="btn btn-outline-secondary btn-sm" title="集会情報を編集">
+                                    <a href="{% url 'community:update_community' community.pk %}" class="btn btn-outline-secondary btn-sm" title="集会情報を編集">
                                         <i class="bi bi-pencil"></i>
                                     </a>
-                                    <a href="{% url 'event:my_list' %}" class="btn btn-outline-primary btn-sm" title="イベント管理">
+                                    <a href="{% url 'event:my_list' %}?community={{ community.pk }}" class="btn btn-outline-primary btn-sm" title="イベント管理">
                                         <i class="bi bi-calendar-event"></i>
                                     </a>
                                     {% if request.user.is_superuser %}
