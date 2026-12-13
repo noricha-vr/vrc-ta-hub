@@ -1,0 +1,532 @@
+.rounded-custom {
+    border-radius: 40px;
+    /* ボーダー半径を20%に設定 */
+}
+
+/* インデックスページ特有のスタイル */
+.calender-section {
+    overflow-x: hidden;
+}
+
+/* 既存のスタイルの上部に追加 */
+.calendar-wrapper {
+    padding: 20px;
+    overflow: hidden;
+    /* はみ出し防止 */
+}
+
+/* 予約済み発表カードのスタイル */
+.presentation-card {
+    height: auto;
+    transition: transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out;
+    border: none;
+    background: #ffffff;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+    margin-bottom: 1.5rem;
+    overflow: hidden;
+}
+
+.presentation-card:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+}
+
+.presentation-image-container {
+    height: 100%;
+    min-height: 200px;
+    background: #f8fafc;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+}
+
+.presentation-image-container .no-image {
+    height: 100%;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #f1f5f9;
+    min-height: 200px;
+}
+
+.presentation-image-container .no-image i {
+    font-size: 2.5rem;
+    color: #cbd5e1;
+}
+
+.presentation-info {
+    padding: 1.5rem;
+}
+
+.presentation-title {
+    font-size: 1.25rem;
+    font-weight: 600;
+    margin-bottom: 1rem;
+    color: #2c3e50;
+}
+
+.presentation-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+}
+
+.presentation-meta-item {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: #64748b;
+}
+
+.presentation-meta-item i {
+    width: 1.25rem;
+    color: #475569;
+}
+
+.presentation-description {
+    color: #64748b;
+    font-size: 0.95rem;
+    line-height: 1.6;
+    margin-top: 1rem;
+    padding-top: 1rem;
+    border-top: 1px solid #e2e8f0;
+}
+
+/* カレンダーコンポーネントのスタイル調整 */
+pp-calendar {
+    display: block;
+    min-height: 400px;
+    /* カレンダーの最小高さを確保 */
+}
+
+/* イベントカード用のスタイル */
+.event-card {
+    height: 200px;
+    border: none;
+    background: #ffffff;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+    position: relative;
+    overflow: hidden;
+}
+
+.today-event-card {
+    border: 3px solid #f59e0b !important;
+    box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.18), 0 8px 22px rgba(15, 23, 42, 0.16) !important;
+}
+
+.today-event-card:hover {
+    box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.24), 0 10px 26px rgba(15, 23, 42, 0.18) !important;
+}
+
+.today-event-badge {
+    background: #f59e0b;
+    color: #1f2937;
+    border: 1px solid rgba(146, 64, 14, 0.28);
+    font-size: 0.875rem;
+    font-weight: 700;
+    letter-spacing: 0;
+}
+
+.event-card .card-body {
+    padding: 1.25rem;
+}
+
+.event-card .card-title {
+    font-size: 1.1rem;
+    font-weight: 600;
+    margin-bottom: 0.75rem;
+    line-height: 1.3;
+    color: #2c3e50;
+}
+
+.event-info {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.datetime-container {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+}
+
+.datetime-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.datetime-info {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: #64748b;
+    font-size: 0.9rem;
+}
+
+.datetime-info span {
+    font-weight: 600;
+    color: #475569;
+}
+
+.time-info {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: #64748b;
+    font-size: 0.85rem;
+}
+
+.time-info span {
+    font-weight: 600;
+    color: #475569;
+}
+
+.time-info i {
+    font-size: 0.9rem;
+    color: #94a3b8;
+}
+
+.description {
+    margin-top: 0.75rem;
+    color: #64748b;
+    font-size: 0.85rem;
+    line-height: 1.4;
+}
+
+.event-image-container {
+    height: 200px;
+    overflow: hidden;
+    border-radius: 8px 0 0 8px;
+    background: #f8fafc;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.event-image-container img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    object-position: center;
+    padding: 0.5rem;
+    background: rgba(255, 255, 255, 0.5);
+}
+
+.event-image-container .no-image {
+    height: 100%;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #f1f5f9;
+}
+
+.event-image-container .no-image i {
+    font-size: 2.5rem;
+    color: #cbd5e1;
+}
+
+/* 曜日バッジのテキストスタイル */
+.weekday-badge {
+    font-size: 0.85rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    padding: 0.15rem 0.5rem;
+    border-radius: 4px;
+    display: inline-flex;
+    align-items: center;
+    white-space: nowrap;
+}
+
+/* 曜日カラースキーム（より洗練された配色） */
+.weekday-sun {
+    color: #dc2626;
+}
+
+.weekday-mon {
+    color: #b48609;
+}
+
+.weekday-tue {
+    color: #b45309;
+}
+
+.weekday-wed {
+    color: #0369a1;
+}
+
+.weekday-thu {
+    color: #047857;
+}
+
+.weekday-fri {
+    color: #9d174d;
+}
+
+.weekday-sat {
+    color: #5b21b6;
+}
+
+.calendar-add-button {
+    transition: transform 0.2s ease;
+}
+/* ボタンのホバー効果 */
+.btn-hover-press {
+    transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+
+.btn-hover-press:hover {
+    transform: translateY(2px);
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2) !important;
+}
+
+.btn-hover-press:active {
+    transform: translateY(3px);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2) !important;
+}
+
+/* VKETコラボカードのスタイル */
+.vket-achievement-card {
+    transition: transform 0.3s ease, box-shadow 0.3s ease;
+    border: none;
+    overflow: hidden;
+}
+
+.vket-achievement-card:hover {
+    transform: translateY(-6px);
+    box-shadow: 0 8px 25px rgba(0, 0, 0, 0.15) !important;
+}
+
+.vket-achievement-card .card-body {
+    padding: 1.5rem;
+}
+
+.vket-achievement-card .card-img-top-container {
+    overflow: hidden;
+}
+
+.vket-achievement-card .card-img-top {
+    transition: transform 0.3s ease;
+}
+
+.vket-achievement-card:hover .card-img-top {
+    transform: scale(1.05);
+}
+
+.vket-top-banner-winter {
+    background: linear-gradient(135deg, #cde8ff 0%, #c7d2ff 100%);
+    border-bottom: 3px solid #3f6fd8;
+}
+.vket-top-banner-summer {
+    background: linear-gradient(135deg, #ffb37a 0%, #ff6b9d 100%);
+    border-bottom: 3px solid #ff6b9d;
+}
+.vket-banner-image { max-height: 500px; width: auto; }
+
+.vket-notice-heading {
+    display: inline-grid;
+    grid-template-columns: auto minmax(0, auto) auto;
+    align-items: center;
+    column-gap: 0.75rem;
+    max-width: 100%;
+}
+
+.vket-notice-sunflower {
+    font-size: 2.5rem;
+    line-height: 1;
+}
+
+@media (max-width: 991.98px) {
+    .vket-notice-heading h2 {
+        font-size: 1.5rem;
+    }
+
+    .vket-notice-sunflower {
+        font-size: 2rem;
+    }
+}
+
+@media (max-width: 575.98px) {
+    .vket-notice-heading {
+        column-gap: 0.4rem;
+    }
+
+    .vket-notice-heading h2 {
+        font-size: 1.25rem;
+    }
+}
+/* トップのヒーロー（めいゆん） */
+.top-hero {
+    position: relative;
+    overflow: hidden;
+    background-color: #151B36;
+}
+
+.top-hero-stars {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+
+.top-hero-inner {
+    position: relative;
+    padding-top: 36px;
+    /* スマホは めいゆんの頭の先をボタン上端に揃える: 画像の高さ 180px = ボタン 52px + 下余白 128px */
+    padding-bottom: 128px;
+}
+
+.top-hero-copy {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 16px;
+}
+
+.top-hero-title {
+    margin: 0;
+    font-size: 28px;
+    line-height: 1.4;
+    font-weight: 900;
+    color: #FFFFFF;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+}
+
+.top-hero-lead {
+    margin: 0;
+    font-size: 15px;
+    line-height: 1.8;
+    color: #D9DDEB;
+}
+
+.top-hero-cta {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 52px;
+    padding: 0 22px;
+    border-radius: 12px;
+    background-color: #FFD43B;
+    color: #16181D;
+    font-size: 16px;
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.top-hero-cta:hover,
+.top-hero-cta:focus {
+    background-color: #F5C400;
+    color: #16181D;
+}
+
+.top-hero-disc {
+    position: absolute;
+    right: -27px;
+    bottom: -40px;
+    width: 200px;
+    height: 200px;
+    border-radius: 50%;
+    background-color: var(--custom-primary);
+}
+
+.top-hero-mascot {
+    position: absolute;
+    right: -4px;
+    bottom: 0;
+    width: auto;
+    height: 180px;
+    transform: scaleX(-1);
+}
+
+.top-hero-stars {
+    display: none;
+}
+
+@media (min-width: 768px) {
+    .top-hero-inner {
+        display: flex;
+        align-items: center;
+        min-height: 360px;
+        padding-top: 40px;
+        padding-bottom: 40px;
+    }
+
+    .top-hero-copy {
+        max-width: calc(100% - 330px);
+    }
+
+    .top-hero-title {
+        font-size: 30px;
+    }
+
+    .top-hero-disc {
+        top: 40px;
+        right: 10px;
+        bottom: auto;
+        width: 280px;
+        height: 280px;
+    }
+
+    /* 文字の拡大でヒーローが伸びても画像は拡大せず、下端に揃える */
+    .top-hero-mascot {
+        right: 0;
+        bottom: 0;
+        height: 100%;
+        max-height: 360px;
+    }
+}
+
+@media (min-width: 1200px) {
+    .top-hero-stars {
+        display: block;
+    }
+
+    .top-hero-inner {
+        min-height: 465px;
+        padding-top: 0;
+        padding-bottom: 0;
+    }
+
+    .top-hero-copy {
+        max-width: 640px;
+        gap: 22px;
+    }
+
+    .top-hero-title {
+        font-size: 38px;
+        line-height: 1.35;
+    }
+
+    .top-hero-lead {
+        font-size: 17px;
+        line-height: 1.85;
+    }
+
+    .top-hero-cta {
+        min-height: 54px;
+        margin-top: 6px;
+        padding: 0 28px;
+        font-size: 17px;
+    }
+
+    .top-hero-disc {
+        right: 80px;
+        width: 380px;
+        height: 380px;
+    }
+
+    .top-hero-mascot {
+        right: 60px;
+        max-height: 465px;
+    }
+}

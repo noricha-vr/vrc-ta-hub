@@ -1,8 +1,12 @@
 """Googleカレンダー連携UIのテスト"""
 
+from pathlib import Path
+
 from django.conf import settings
 from django.test import TestCase, Client
 from django.urls import reverse
+
+INDEX_PAGE_JS = Path(__file__).resolve().parent.parent / 'static' / 'ta_hub' / 'js' / 'index_page.js'
 
 
 class GoogleCalendarSyncUITest(TestCase):
@@ -83,5 +87,8 @@ class GoogleCalendarSyncUITest(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'calendarSyncDetails')
-        self.assertContains(response, 'show.bs.collapse')
-        self.assertContains(response, 'hide.bs.collapse')
+        self.assertContains(response, 'ta_hub/js/index_page.js')
+        script_text = INDEX_PAGE_JS.read_text(encoding='utf-8')
+        self.assertIn('calendarSyncDetails', script_text)
+        self.assertIn('show.bs.collapse', script_text)
+        self.assertIn('hide.bs.collapse', script_text)

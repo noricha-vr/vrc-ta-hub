@@ -96,6 +96,8 @@ app/test_db.sqlite3
 /.local.env
 /app/ta_hub/static/ta_hub/js/*.js
 !/app/ta_hub/static/ta_hub/js/admin-ui.js
+!/app/ta_hub/static/ta_hub/js/index_page.js
+!/app/ta_hub/static/ta_hub/js/weekly_timetable.js
 /output.txt
 secret
 /summary.config.json
