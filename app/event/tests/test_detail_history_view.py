@@ -146,6 +146,12 @@ class PresentationListViewTests(TestCase):
             theme='Discordリンクの発表',
             youtube_url='https://discord.com/channels/1/2/3?ref=youtube',
         )
+        make_event_detail(
+            self.event,
+            status='approved',
+            theme='ホスト偽装の発表',
+            youtube_url='https://youtube.com:443@discord.com/channels/1/2/3',
+        )
         short_url = make_event_detail(
             self.event,
             status='approved',

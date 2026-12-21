@@ -862,7 +862,7 @@ class EventDetail(models.Model):
         """
         # shortcut: ホスト名だけで見るのでチャンネル URL なども通る。誤って混ざる例が出たら video_id を列に持たせる
         return models.Q(
-            youtube_url__iregex=r'^(https?://)?([a-z0-9-]+\.)*(youtube\.com|youtube-nocookie\.com|youtu\.be)([/:?#]|$)'
+            youtube_url__iregex=r'^(https?://)?([a-z0-9-]+\.)*(youtube\.com|youtube-nocookie\.com|youtu\.be)(:[0-9]+)?([/?#]|$)'
         )
 
     @property
