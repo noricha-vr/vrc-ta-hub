@@ -202,6 +202,9 @@ class EventDetailPastList(ListView):
             del params['mine']
         if self.is_mine and 'type' in params:
             del params['type']
+        # 自分の発表では「動画あり」を出さないので、URL にも残さない
+        if self.is_mine and params.get('view') == self.VIEW_VIDEO:
+            del params['view']
 
         return params
 

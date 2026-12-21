@@ -860,8 +860,10 @@ class EventDetail(models.Model):
 
         youtube_url には Discord のメッセージリンクも入るので、ホスト名で YouTube だけに絞る。
         """
-        # shortcut: ホスト名の部分一致なのでチャンネル URL なども通る。誤って混ざる例が出たら video_id を列に持たせる
-        return models.Q(youtube_url__icontains='youtu')
+        # shortcut: ホスト名だけで見るのでチャンネル URL なども通る。誤って混ざる例が出たら video_id を列に持たせる
+        return models.Q(
+            youtube_url__iregex=r'^(https?://)?([a-z0-9-]+\.)*(youtube\.com|youtube-nocookie\.com|youtu\.be)([/:?#]|$)'
+        )
 
     @property
     def has_materials(self) -> bool:

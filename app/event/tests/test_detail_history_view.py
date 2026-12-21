@@ -144,12 +144,18 @@ class PresentationListViewTests(TestCase):
             self.event,
             status='approved',
             theme='Discordリンクの発表',
-            youtube_url='https://discord.com/channels/1/2/3',
+            youtube_url='https://discord.com/channels/1/2/3?ref=youtube',
+        )
+        short_url = make_event_detail(
+            self.event,
+            status='approved',
+            theme='短縮URLの発表',
+            youtube_url='https://youtu.be/abcdefghijk',
         )
 
         response = self.client.get(self.url, {'view': 'video'})
 
-        self.assertEqual(self._ids(response), [self.with_video.id])
+        self.assertCountEqual(self._ids(response), [self.with_video.id, short_url.id])
         self.assertTrue(response.context['show_video'])
         self.assertIn('view=video', response.context['current_query_params'])
         self.assertIn(discord_link.id, self._ids(self.client.get(self.url)))
