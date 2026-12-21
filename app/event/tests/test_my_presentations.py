@@ -69,11 +69,11 @@ class MyPresentationsViewTests(TestCase):
             response.context["event_details"], [without_materials, with_materials],
         )
         self.assertEqual(response.context["all_count"], 2)
-        self.assertEqual(response.context["materials_count"], 1)
         self.assertTrue(response.context["show_all"])
         self.assertContains(response, "全 2 件")
-        self.assertContains(response, "すべて (2)")
-        self.assertNotContains(response, "資料あり (1)")
+        self.assertContains(response, ">すべて</a>")
+        self.assertNotContains(response, ">資料あり</a>")
+        self.assertNotContains(response, ">動画あり</a>")
 
     def test_anonymous_mine_is_ignored(self):
         """未ログイン時の本人絞り込みは無視し、資料ありの通常一覧を表示する。"""

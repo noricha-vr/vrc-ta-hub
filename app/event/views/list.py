@@ -125,7 +125,7 @@ class EventDetailPastList(ListView):
     """発表一覧（ブログ風）。
 
     既定は「記事・動画・スライドのいずれかがある発表」のみを新しい順に並べる。
-    ``?view=all`` で資料なしの発表も含め、``?type=special`` で特別企画・ブログを表示する。
+    ``?view=video`` で動画がある発表だけに絞り、``?view=all`` で資料なしの発表も含め、``?type=special`` で特別企画・ブログを表示する。
     ログイン中の ``?mine=1`` は資料の有無によらず本人の承認済み発表を表示する。
     """
 
@@ -145,6 +145,7 @@ class EventDetailPastList(ListView):
     )
     SPECIAL_TYPES = ('SPECIAL', 'BLOG')
     VIEW_ALL = 'all'
+    VIEW_VIDEO = 'video'
     TYPE_SPECIAL = 'special'
     SUMMARY_CACHE_KEY = 'presentation_list_summary'
     PAGE_TITLE_LT = 'VRChat 技術・学術系 発表一覧'
@@ -193,7 +194,7 @@ class EventDetailPastList(ListView):
                 del params[key]
 
         # 列挙値は既知の値以外を捨てる（任意文字列をURLに残さない）
-        if params.get('view') != self.VIEW_ALL and 'view' in params:
+        if params.get('view') not in (self.VIEW_ALL, self.VIEW_VIDEO) and 'view' in params:
             del params['view']
         if params.get('type') != self.TYPE_SPECIAL and 'type' in params:
             del params['type']
@@ -201,12 +202,19 @@ class EventDetailPastList(ListView):
             del params['mine']
         if self.is_mine and 'type' in params:
             del params['type']
+        # 自分の発表では「動画あり」を出さないので、URL にも残さない
+        if self.is_mine and params.get('view') == self.VIEW_VIDEO:
+            del params['view']
 
         return params
 
     @property
     def show_all(self):
         return self.is_mine or self.request.GET.get('view', '').strip() == self.VIEW_ALL
+
+    @property
+    def show_video(self):
+        return not self.is_mine and self.request.GET.get('view', '').strip() == self.VIEW_VIDEO
 
     @property
     def is_mine(self):
@@ -288,10 +296,12 @@ class EventDetailPastList(ListView):
             queryset = queryset.filter(detail_type='LT')
 
         queryset = self._apply_filters(queryset)
-        # 件数チップ用に「表示切替を適用する前」の queryset を保持する
+        # 全件数の表示用に「表示切替を適用する前」の queryset を保持する
         self._filtered_base = queryset
 
-        if not self.show_all:
+        if self.show_video:
+            queryset = queryset.filter(EventDetail.video_q())
+        elif not self.show_all:
             queryset = queryset.filter(EventDetail.materials_q())
 
         ordering = ('-event__date', 'start_time', 'pk') if self.is_mine else ('-event__date', '-start_time')
@@ -442,6 +452,7 @@ class EventDetailPastList(ListView):
         self._build_link_base_queries(context, query_params)
 
         context['show_all'] = self.show_all
+        context['show_video'] = self.show_video
         context['is_mine'] = self.is_mine
         context['is_special'] = self.is_special
         context['keyword'] = (
@@ -449,7 +460,6 @@ class EventDetailPastList(ListView):
             or self.request.GET.get('theme', '').strip()
         )
         context['summary'] = self._build_summary()
-        context['materials_count'] = self._filtered_base.filter(EventDetail.materials_q()).count()
         context['all_count'] = self._filtered_base.count()
         if self.is_mine:
             logger.info('presentation_list mine=true count=%s', context['all_count'])
@@ -458,6 +468,7 @@ class EventDetailPastList(ListView):
         if 'mine' in public_params:
             del public_params['mine']
         context['view_materials_url'] = self._chip_url(public_params, 'view', None)
+        context['view_video_url'] = self._chip_url(public_params, 'view', self.VIEW_VIDEO)
         context['view_all_url'] = self._chip_url(query_params, 'view', self.VIEW_ALL)
         context['type_lt_url'] = self._chip_url(query_params, 'type', None)
         context['type_special_url'] = self._chip_url(public_params, 'type', self.TYPE_SPECIAL)

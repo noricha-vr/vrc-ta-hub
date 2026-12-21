@@ -4,7 +4,7 @@
 集会・発表者の絞り込みは hidden で保持し、× チップから外す。
 {% endcomment %}
 <form method="get" class="mb-3" role="search">
-    {% if show_all and not is_mine %}<input type="hidden" name="view" value="all">{% endif %}
+    {% if show_video %}<input type="hidden" name="view" value="video">{% elif show_all and not is_mine %}<input type="hidden" name="view" value="all">{% endif %}
     {% if is_mine %}<input type="hidden" name="mine" value="1">{% endif %}
     {% if is_special %}<input type="hidden" name="type" value="special">{% endif %}
     {% if request.GET.community_name %}
@@ -26,11 +26,14 @@
 <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
     <div class="btn-group btn-group-sm" role="group" aria-label="表示する発表の切り替え">
         {% if not is_mine %}<a href="{{ view_materials_url }}"
-           class="btn {% if show_all %}btn-outline-primary{% else %}btn-primary{% endif %}"
-           {% if not show_all %}aria-current="page"{% endif %}>資料あり ({{ materials_count }})</a>{% endif %}
+           class="btn {% if show_all or show_video %}btn-outline-primary{% else %}btn-primary{% endif %}"
+           {% if not show_all and not show_video %}aria-current="page"{% endif %}>資料あり</a>
+        <a href="{{ view_video_url }}"
+           class="btn {% if show_video %}btn-primary{% else %}btn-outline-primary{% endif %}"
+           {% if show_video %}aria-current="page"{% endif %}>動画あり</a>{% endif %}
         <a href="{{ view_all_url }}"
            class="btn {% if show_all %}btn-primary{% else %}btn-outline-primary{% endif %}"
-           {% if show_all %}aria-current="page"{% endif %}>すべて ({{ all_count }})</a>
+           {% if show_all %}aria-current="page"{% endif %}>すべて</a>
     </div>
     <div class="btn-group btn-group-sm" role="group" aria-label="発表の種別の切り替え">
         <a href="{{ type_lt_url }}"

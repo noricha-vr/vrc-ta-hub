@@ -138,14 +138,41 @@ class PresentationListViewTests(TestCase):
         self.assertIn(self.without_materials.id, detail_ids)
         self.assertEqual(len(detail_ids), 3)
 
-    def test_counts_reflect_current_filters(self):
-        response = self.client.get(self.url)
-        self.assertEqual(response.context['materials_count'], 2)
-        self.assertEqual(response.context['all_count'], 3)
+    def test_view_video_shows_only_youtube_videos(self):
+        """「動画あり」は YouTube の動画だけ。Discord のメッセージリンクは動画に数えない。"""
+        discord_link = make_event_detail(
+            self.event,
+            status='approved',
+            theme='Discordリンクの発表',
+            youtube_url='https://discord.com/channels/1/2/3?ref=youtube',
+        )
+        make_event_detail(
+            self.event,
+            status='approved',
+            theme='ホスト偽装の発表',
+            youtube_url='https://youtube.com:443@discord.com/channels/1/2/3',
+        )
+        short_url = make_event_detail(
+            self.event,
+            status='approved',
+            theme='短縮URLの発表',
+            youtube_url='https://youtu.be/abcdefghijk',
+        )
 
-        filtered = self.client.get(self.url, {'community_name': '個人開発集会'})
-        self.assertEqual(filtered.context['materials_count'], 1)
-        self.assertEqual(filtered.context['all_count'], 2)
+        response = self.client.get(self.url, {'view': 'video'})
+
+        self.assertCountEqual(self._ids(response), [self.with_video.id, short_url.id])
+        self.assertTrue(response.context['show_video'])
+        self.assertIn('view=video', response.context['current_query_params'])
+        self.assertIn(discord_link.id, self._ids(self.client.get(self.url)))
+
+    def test_view_buttons_have_no_counts(self):
+        response = self.client.get(self.url)
+
+        self.assertContains(response, '>資料あり</a>')
+        self.assertContains(response, '>動画あり</a>')
+        self.assertContains(response, '>すべて</a>')
+        self.assertEqual(response.context['all_count'], 3)
 
     def test_invalid_view_and_type_values_are_ignored(self):
         response = self.client.get(self.url, {'view': 'everything', 'type': 'lt'})
