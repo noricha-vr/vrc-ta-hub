@@ -26,7 +26,7 @@ def find(c):
     c.goto('/community/archive/')
     shot(c, 'main .card:has(h2) >> nth=0', 'main .card h2 >> nth=0')
     c.goto('/event/detail/history/?view=all')
-    shot(c, ('form[role=search]', '.presentation-row >> nth=0'), 'input[name=q]', 'a:has-text("すべて (")', 'a:has-text("特別企画・ブログ")')
+    shot(c, ('form[role=search]', '.presentation-row >> nth=0'), 'input[name=q]', '[aria-label="表示する発表の切り替え"] a:has-text("すべて")', 'a:has-text("特別企画・ブログ")')
     c.goto('/event/detail/history/?type=special')
     shot(c, 'article.card >> nth=0', 'article.card h2 >> nth=0')
     c.goto('/news/')

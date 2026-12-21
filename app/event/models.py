@@ -854,6 +854,15 @@ class EventDetail(models.Model):
             | (models.Q(slide_file__isnull=False) & ~models.Q(slide_file=''))
         )
 
+    @classmethod
+    def video_q(cls) -> models.Q:
+        """YouTube の動画がある発表を選ぶ Q を返す（発表一覧の「動画あり」）。
+
+        youtube_url には Discord のメッセージリンクも入るので、ホスト名で YouTube だけに絞る。
+        """
+        # shortcut: ホスト名の部分一致なのでチャンネル URL なども通る。誤って混ざる例が出たら video_id を列に持たせる
+        return models.Q(youtube_url__icontains='youtu')
+
     @property
     def has_materials(self) -> bool:
         """``materials_q()`` と同じ条件をインスタンス側で判定する。"""
