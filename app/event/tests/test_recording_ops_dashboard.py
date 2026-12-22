@@ -240,6 +240,32 @@ class RecordingOpsDashboardViewsTest(TestCase):
         self.assertEqual(ctx.active_funnel.recorded_pct, 100)
         self.assertIsNone(ctx.active_funnel.published_pct)
 
+    def test_detail_without_recording_keeps_dashboard_items_without_recording_links(self):
+        detail = self.waiting_public
+        url = reverse("event:recording_review_detail", kwargs={"detail_id": detail.pk})
+        payload = _load_fixture_payload()
+        payload["action_items"] = [{"title": detail.theme, "detail_id": detail.pk, "action_url": url}]
+        payload["next_session"]["event_url"] = url
+        payload["upcoming_schedule"][0]["talks"] = [
+            {"detail_id": detail.pk, "speaker": detail.speaker, "theme": detail.theme, "recording_policy": "public"}
+        ]
+        self._create_snapshot(payload=payload)
+        self.client.force_login(self.staff)
+        ctx = build_recording_ops_dashboard_context(user=self.staff)
+        self.assertTrue(ctx.action_items[0].linked_detail.can_access_recording)
+        self.assertIsNone(ctx.action_items[0].linked_detail.recording_detail_url)
+        self.assertEqual(ctx.action_items[0].action_url, "")
+        self.assertEqual(ctx.next_session.event_url, "")
+        response = self.client.get(self._dashboard_url())
+        self.assertNotContains(response, f'href="{url}"')
+        # 要対応・撮影予定のどちらの行も残り、録画詳細リンクだけが無いこと
+        soup = BeautifulSoup(response.content, "html.parser")
+        for testid in ("dashboard-action-row", "dashboard-schedule-talk"):
+            row = soup.find(attrs={"data-testid": testid, "data-detail-id": str(detail.pk)})
+            self.assertIsNotNone(row, testid)
+            self.assertIn(detail.theme, row.get_text())
+            self.assertIsNone(row.find(attrs={"data-testid": "recording-detail-link"}))
+
     def test_article_status_integration_and_consent_boundary_on_list_and_dashboard(self):
         # allowed / forbidden にも RecordingReviewItem があっても再生・録画編集導線を出さない
         for detail in (self.published_public, self.waiting_public, self.allowed_uncreated, self.forbidden_ng):

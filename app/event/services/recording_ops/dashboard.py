@@ -166,7 +166,7 @@ def _build_linked_details(detail_ids: set[int], *, user: Any) -> dict[int, Linke
         managed_ids = set(
             CommunityMember.objects.filter(user=user).values_list("community_id", flat=True)
         )
-    details = EventDetail.objects.filter(pk__in=detail_ids).select_related("event", "event__community")
+    details = EventDetail.objects.filter(pk__in=detail_ids).select_related("event", "event__community", "recording_review")
     linked: dict[int, LinkedDetailContext] = {}
     for detail in details:
         community_allowed = bool(detail.event.community.recording_allowed)
@@ -175,6 +175,7 @@ def _build_linked_details(detail_ids: set[int], *, user: Any) -> dict[int, Linke
             and detail.recording_policy == RecordingPolicy.PUBLIC
             and community_allowed
         )
+        can_link = can_access and getattr(detail, "recording_review", None) is not None
         linked[detail.pk] = LinkedDetailContext(
             detail_id=detail.pk,
             article_status=resolve_article_status(detail, user=user, managed_community_ids=managed_ids),
@@ -183,7 +184,7 @@ def _build_linked_details(detail_ids: set[int], *, user: Any) -> dict[int, Linke
             can_access_recording=can_access,
             recording_detail_url=(
                 reverse("event:recording_review_detail", kwargs={"detail_id": detail.pk})
-                if can_access
+                if can_link
                 else None
             ),
         )
@@ -206,7 +207,7 @@ def _parse_action_items(
         target_detail_id = extract_recording_detail_id_from_url(action_url)
         if target_detail_id is not None:
             target_linked = linked_details.get(target_detail_id)
-            if target_linked is None or not target_linked.can_access_recording:
+            if target_linked is None or not target_linked.recording_detail_url:
                 action_url = ""
         items.append(
             DashboardActionItem(
@@ -322,7 +323,7 @@ def build_recording_ops_dashboard_context(
         next_target_id = extract_recording_detail_id_from_url(next_session.event_url)
         if next_target_id is not None:
             next_linked = linked_details.get(next_target_id)
-            if next_linked is None or not next_linked.can_access_recording:
+            if next_linked is None or not next_linked.recording_detail_url:
                 next_session = NextSessionSummary(
                     day=next_session.day,
                     start_time=next_session.start_time,

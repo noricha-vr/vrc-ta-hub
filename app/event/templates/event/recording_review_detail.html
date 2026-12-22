@@ -202,12 +202,12 @@
         {% else %}
             <div class="alert {% if ctx.proxy_state == 'missing' %}alert-secondary{% else %}alert-warning{% endif %} mb-3" role="status" data-testid="proxy-state-card" data-proxy-state="{{ ctx.proxy_state }}">
                 <p class="fw-bold mb-1">
-                    {% if ctx.proxy_state == 'missing' %}プロキシ動画が未登録です
+                    {% if ctx.proxy_state == 'missing' %}{{ ctx.proxy_error_message }}
                     {% elif ctx.is_proxy_expiring_soon %}プロキシ動画の視聴期限が間近のため視聴できません
                     {% elif ctx.proxy_state == 'expired' %}視聴期限（公開後 30 日）経過のためプロキシ動画は削除されました
                     {% else %}プロキシ動画を取得できませんでした{% endif %}
                 </p>
-                <p class="small mb-2">{{ ctx.proxy_error_message }}</p>
+                {% if ctx.proxy_state != 'missing' %}<p class="small mb-2">{{ ctx.proxy_error_message }}</p>{% endif %}
                 {% if ctx.proxy_state == 'expired' and ctx.has_unstopped_video %}
                     <p class="small mb-2">公開済みまたは限定公開中の YouTube 動画を停止する場合は、画面下部の「公開停止（緊急停止）」から操作できます。</p>
                 {% endif %}

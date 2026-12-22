@@ -216,9 +216,9 @@ class RecordingOpsActionsTest(TestCase):
         self.assertIsNotNone(soup.select_one('[data-testid="cancel-failed-order-trigger"]'))
         mock_boto.assert_not_called()
 
-        # 一覧フィルタでも expired に含まれ、unrecorded には入らない
+        # 期限切れでキーが削除されても一覧と expired フィルタに残る
         self.assertEqual(build_recording_list_queryset(status_filter="expired").filter(pk=self.detail.pk).count(), 1)
-        self.assertEqual(build_recording_list_queryset(status_filter="unrecorded").filter(pk=self.detail.pk).count(), 0)
+        self.assertEqual(build_recording_list_queryset().filter(pk=self.detail.pk).count(), 1)
 
         # 再描画 (apply_edl) と 失敗 apply_edl の再試行はいずれも 409 proxy_expired で抑止
         submit_resp = self.client.post(
