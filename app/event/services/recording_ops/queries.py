@@ -46,7 +46,7 @@ from .storage import (
 logger = logging.getLogger(__name__)
 
 STATUS_FILTER_CHOICES: tuple[tuple[str, str], ...] = (
-    ("", "すべて"), ("needs_review", "要確認"), ("unrecorded", "未録画・未登録"),
+    ("", "すべて"), ("needs_review", "要確認"),
     ("processing", "処理中"), ("unlisted_scheduled", "限定公開済み"),
     ("published", "公開済みロック"), ("private_fixed", "非公開確定"), ("expired", "期限切れ"),
 )
@@ -258,12 +258,13 @@ def _emergency_stop_tracking_q() -> Q:
 
 
 def _base_recording_queryset() -> QuerySet[EventDetail]:
-    """一覧母集団: 公開許可された承認済み発表、または緊急停止追跡が必要な既存録画付き発表。"""
+    """一覧母集団: 録画登録済みの公開許可された発表、または緊急停止追跡が必要な発表。"""
     public_permitted_q = Q(
         status="approved",
         event__community__recording_allowed=True,
         recording_policy=RecordingPolicy.PUBLIC,
-    ) & (Q(detail_type__in=("LT", "SPECIAL")) | Q(recording_review__isnull=False))
+        recording_review__isnull=False,
+    )
     return (
         EventDetail.objects.filter(public_permitted_q | _emergency_stop_tracking_q())
         .select_related("event", "event__community", "recording_review")
@@ -274,11 +275,6 @@ def _apply_status_filter(qs: QuerySet[EventDetail], status_filter: str, now: dat
     rs = RecordingReviewItem.ReviewStatus
     if status_filter == "needs_review":
         return qs.filter(needs_review_q())
-    if status_filter == "unrecorded":
-        return qs.filter(status="approved", recording_policy=RecordingPolicy.PUBLIC, event__community__recording_allowed=True).filter(
-            Q(recording_review__isnull=True) | Q(recording_review__review_status=rs.UNRECORDED)
-            | (Q(recording_review__proxy_r2_key="") & ~Q(recording_review__review_status__in=(rs.PROCESSING, rs.PUBLISHED, rs.PRIVATE_FIXED, rs.EXPIRED)))
-        ).exclude(_expired_q(now))
     if status_filter == "published":
         return qs.filter(Q(recording_review__review_status=rs.PUBLISHED) | Q(recording_review__youtube_draft_privacy=RecordingReviewItem.YouTubePrivacy.PUBLIC))
     if status_filter == "unlisted_scheduled":
@@ -417,6 +413,7 @@ def _parse_edl_for_context(
 def _issue_proxy_url_safe(
     detail: EventDetail, item: RecordingReviewItem | None, *, issue_presigned_url: bool, now: datetime,
 ) -> tuple[str, str | None, datetime | None, int | None, str, str]:
+    missing_msg = ("プロキシ動画を準備中です。" if item is not None and item.review_status == RecordingReviewItem.ReviewStatus.PROCESSING else "現在、プレビューを利用できません。")
     expired_msg = "視聴期限（公開後 30 日）経過のためプロキシ動画は削除されました。署名付き動画 URL の発給および再描画キューへの投入は行えません。"
     short_msg = "プロキシ動画の視聴期限（残存 15 分未満）間近のため、署名付き動画 URL を発給できません。"
     is_short_remaining = (
@@ -431,13 +428,13 @@ def _issue_proxy_url_safe(
         if is_short_remaining and item is not None:
             return ("expired", None, item.proxy_expires_at, None, "proxy_expired", short_msg)
         if item is None or not item.proxy_r2_key:
-            return ("missing", None, None, None, "proxy_not_found", "プロキシ動画がまだ登録されていません。")
+            return ("missing", None, None, None, "proxy_not_found", missing_msg)
         return ("ready", None, item.proxy_expires_at, None, "", "")
     try:
         result = create_presigned_proxy_download_url(detail)
         return ("ready", result.proxy_url, result.expires_at, result.expires_in, "", "")
     except RecordingProxyNotFoundError:
-        return ("missing", None, None, None, "proxy_not_found", "プロキシ動画がまだ登録されていません。")
+        return ("missing", None, None, None, "proxy_not_found", missing_msg)
     except RecordingProxyExpiredError:
         err_reason, err_msg, state = ("proxy_expired", short_msg if is_short_remaining else expired_msg, "expired")
     except RecordingStorageConfigError:
@@ -459,6 +456,8 @@ def build_recording_detail_context(detail_id: int, *, issue_presigned_url: bool 
         raise RecordingConsentError("撮影公開の同意（recording_policy=public かつ集会の自動撮影許可）がないため表示できません。")
 
     item: RecordingReviewItem | None = getattr(detail, "recording_review", None)
+    if item is None:
+        raise RecordingNotFoundError("対象の録画が見つかりません。")
     proxy_state, proxy_url, proxy_expires_at, proxy_expires_in, err_code, err_msg = _issue_proxy_url_safe(
         detail, item, issue_presigned_url=issue_presigned_url, now=current_time
     )

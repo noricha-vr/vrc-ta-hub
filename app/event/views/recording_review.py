@@ -124,6 +124,8 @@ class RecordingReviewListView(RecordingReviewSecurityMixin, View):
 
     def get(self, request: HttpRequest) -> HttpResponse:
         status_filter = request.GET.get("status", "").strip()
+        if status_filter not in {value for value, _ in STATUS_FILTER_CHOICES}:
+            status_filter = ""
         order_filter = request.GET.get("order_status", "").strip()
         query = request.GET.get("q", "").strip()
 
@@ -257,6 +259,13 @@ class RecordingReviewDetailView(RecordingReviewSecurityMixin, View):
                 return JsonResponse({"ok": False, "code": "recording_not_permitted", "detail": msg}, status=403)
             return HttpResponseForbidden(msg)
 
+        item: RecordingReviewItem | None = getattr(detail, "recording_review", None)
+        if item is None:
+            msg = "対象の録画が見つかりません。"
+            if wants_json:
+                return JsonResponse({"ok": False, "code": "not_found", "detail": msg}, status=404)
+            raise Http404(msg)
+
         try:
             expected_revision, start_sec, end_sec, submitted_cuts = extract_trim_and_cuts_submission(request)
         except RecordingValidationError as exc:
@@ -264,7 +273,6 @@ class RecordingReviewDetailView(RecordingReviewSecurityMixin, View):
                 return JsonResponse({"ok": False, "code": exc.code, "detail": exc.detail}, status=400)
             return self._render_detail(request, detail_id, status_code=400, error_message=exc.detail)
 
-        item: RecordingReviewItem | None = getattr(detail, "recording_review", None)
         next_edl = build_next_edl_from_registered(
             item,
             start_sec=start_sec,

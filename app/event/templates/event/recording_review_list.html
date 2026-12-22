@@ -295,7 +295,7 @@
                 {% if has_filters %}
                     {% include 'ta_hub/admin/includes/empty_state.html' with title='条件に一致する発表はありません。' description='キーワードや絞り込み条件を変えて探してください。' action_url=clear_filters_url action_label='絞り込みを解除' only %}
                 {% else %}
-                    {% include 'ta_hub/admin/includes/empty_state.html' with title='録画管理の対象となる発表はまだありません。' description='公開撮影が許可された承認済み発表がここに表示されます。' only %}
+                    {% include 'ta_hub/admin/includes/empty_state.html' with title='撮影できた発表はまだありません。' description='録画が登録された発表がここに表示されます。' only %}
                 {% endif %}
             </div>
         {% endfor %}

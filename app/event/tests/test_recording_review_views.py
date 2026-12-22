@@ -243,17 +243,41 @@ class RecordingReviewStaffViewsTest(TestCase):
     def test_detail_view_handles_missing_expired_and_storage_failure_gracefully(self):
         self.client.force_login(self.staff)
 
-        # 未登録（RecordingReviewItem 無し）
+        # 録画行のない発表は一覧・詳細の対象外
         no_item_detail = make_event_detail(
-            self.event, status="approved", speaker="登壇者NoProxy", theme="未登録の発表",
-            recording_policy=RecordingPolicy.PUBLIC,
+            self.event, status="approved", speaker="登壇者NoProxy", theme="録画なしの発表",
+            recording_policy=RecordingPolicy.PUBLIC, detail_type="LT",
         )
-        resp_missing = self.client.get(self._detail_url(no_item_detail.pk))
-        self.assertEqual(resp_missing.status_code, 200)
+        self.assertNotContains(self.client.get(self._list_url()), no_item_detail.theme)
+        self.assertEqual(self.client.get(self._detail_url(no_item_detail.pk)).status_code, 404)
+        self.assertEqual(self.client.post(self._detail_url(no_item_detail.pk), {}).status_code, 404)
+        missing_json = self.client.post(self._detail_url(no_item_detail.pk), data="{}", content_type="application/json")
+        self.assertEqual(missing_json.status_code, 404)
+        self.assertEqual(missing_json.json()["code"], "not_found")
+        no_item_detail.recording_policy = RecordingPolicy.FORBIDDEN
+        no_item_detail.save(update_fields=["recording_policy"])
+        self.assertEqual(self.client.get(self._detail_url(no_item_detail.pk)).status_code, 403)
+        self.assertEqual(self.client.post(self._detail_url(no_item_detail.pk), {}).status_code, 403)
+
+        # 録画行があり処理中なら一覧・詳細に表示する
+        self.review_item.proxy_r2_key = ""
+        self.review_item.review_status = RecordingReviewItem.ReviewStatus.PROCESSING
+        self.review_item.save(update_fields=["proxy_r2_key", "review_status"])
+        self.assertContains(self.client.get(self._list_url()), self.public_detail.theme)
+        resp_missing = self.client.get(self._detail_url())
         self.assertContains(resp_missing, 'data-proxy-state="missing"')
-        self.assertContains(resp_missing, "プロキシ動画が未登録です")
+        self.assertContains(resp_missing, "プロキシ動画を準備中です。")
+        self.assertEqual(build_recording_detail_context(self.public_detail.pk, issue_presigned_url=False).proxy_error_message, "プロキシ動画を準備中です。")
         soup = BeautifulSoup(resp_missing.content, "html.parser")
         self.assertTrue(soup.select_one("#recording-submit-btn").has_attr("disabled"))
+        self.review_item.review_status = RecordingReviewItem.ReviewStatus.NEEDS_REVIEW
+        self.review_item.proxy_uploaded_at = None
+        self.review_item.save(update_fields=["review_status", "proxy_uploaded_at"])
+        self.assertContains(self.client.get(self._detail_url()), "現在、プレビューを利用できません。")
+        self.assertEqual(build_recording_detail_context(self.public_detail.pk, issue_presigned_url=False).proxy_error_message, "現在、プレビューを利用できません。")
+        self.review_item.proxy_r2_key = _proxy_key(self.public_detail.pk)
+        self.review_item.review_status = RecordingReviewItem.ReviewStatus.NEEDS_REVIEW
+        self.review_item.save(update_fields=["proxy_r2_key", "review_status"])
 
         # 期限切れ
         self.review_item.proxy_expires_at = timezone.now() - timedelta(minutes=5)
@@ -360,6 +384,7 @@ class RecordingReviewStaffViewsTest(TestCase):
         self.review_item.youtube_draft_privacy = RecordingReviewItem.YouTubePrivacy.PUBLIC
         self.review_item.save(update_fields=["review_status", "youtube_draft_privacy"])
         self.assertTrue(self.review_item.is_public_locked)
+        self.assertTrue(build_recording_list_queryset().filter(pk=self.public_detail.pk).exists())
 
         self.client.force_login(self.staff)
         resp = self.client.get(self._detail_url())
@@ -417,7 +442,10 @@ class RecordingReviewStaffViewsTest(TestCase):
         self.assertEqual(build_recording_list_queryset(status_filter="needs_review").count(), 1)
         # 対象母集団: 公開許可された承認済み発表のみ（allowed / forbidden / disallowed は非対象）
         self.assertEqual(build_recording_list_queryset(order_filter="unconfirmed").count(), 1)
-        self.assertEqual(build_recording_list_queryset(status_filter="unrecorded").count(), 0)
+        old_url = self.client.get(self._list_url(), {"status": "unrecorded"})
+        self.assertEqual(old_url.status_code, 200)
+        self.assertEqual([row.detail.pk for row in old_url.context["rows"]], [row.detail.pk for row in self.client.get(self._list_url()).context["rows"]])
+        self.assertFalse(old_url.context["has_filters"])
         self.assertEqual(build_recording_list_queryset(query="公開撮影できる").count(), 1)
         self.assertEqual(format_seconds_display(90.5), "1:30.5")
         self.assertEqual(format_seconds_display(3661.0), "1:01:01")
@@ -443,7 +471,7 @@ class RecordingReviewStaffViewsTest(TestCase):
         EventDetail.objects.all().delete()
         zero_resp = self.client.get(self._list_url())
         self.assertEqual(zero_resp.status_code, 200)
-        self.assertContains(zero_resp, "録画管理の対象となる発表はまだありません。")
+        self.assertContains(zero_resp, "撮影できた発表はまだありません。")
         self.assertIsNotNone(build_recording_detail_context)
 
     def test_emergency_stop_tracking_keeps_unstopped_revoked_and_unapproved_items_without_detail_links(self):
