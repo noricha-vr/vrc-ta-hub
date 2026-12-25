@@ -7,6 +7,7 @@ OAuth 1.0a User Context で @vrc_ta_hub 公式アカウントにツイートを�
 import json
 import logging
 import os
+import re
 from typing import NotRequired, TypedDict
 
 import requests
@@ -178,8 +179,14 @@ def upload_media(image_url: str) -> str | None:
         return None
 
 
+# 公式アカウントの投稿ルール: 行末の「。」は付けない（行の途中は残す）
+_LINE_END_KUTEN_RE = re.compile(r"。+(?=[^\S\n]*(?:\n|$))")
+
+
 def post_tweet(text: str, media_ids: list[str] | None = None) -> PostTweetResult:
     """X API v2 でツイートを投稿する（OAuth 1.0a User Context）。
+
+    行末の「。」は送信直前に削る。保存済みの generated_text は変えない。
 
     Args:
         text: 投稿するテキスト (X の重み付き280以内)
@@ -194,7 +201,8 @@ def post_tweet(text: str, media_ids: list[str] | None = None) -> PostTweetResult
         logger.warning("Blocked X API tweet post in test environment")
         return _failure_result(error_body="Blocked in test environment")
 
-    if not text:
+    text = _LINE_END_KUTEN_RE.sub("", text or "")
+    if not text.strip():
         # クライアント側バリデーション失敗 (4xx 相当) は WARNING (docs/logging.md 規約)
         logger.warning("Tweet text is empty")
         return _failure_result(error_body="Tweet text is empty")
