@@ -281,6 +281,7 @@ class PostTweetLineEndKutenTest(TestCase):
             "公開。まとめて見られます。": "公開。まとめて見られます",
             "告知です。。\r\n次の行。　\n\n#タグ": "告知です\r\n次の行　\n\n#タグ",
             "詳しくは。\nhttps://example.com/a": "詳しくは\nhttps://example.com/a",
+            "一行目。\r二行目。": "一行目\r二行目",
         }
         for text, expected in cases.items():
             with self.subTest(text=text):

@@ -180,7 +180,7 @@ def upload_media(image_url: str) -> str | None:
 
 
 # 公式アカウントの投稿ルール: 行末の「。」は付けない（行の途中は残す）
-_LINE_END_KUTEN_RE = re.compile(r"。+(?=[^\S\n]*(?:\n|$))")
+_LINE_END_KUTEN_RE = re.compile(r"(?<!。)。+(?=[^\S\r\n]*(?:[\r\n]|$))")
 
 
 def post_tweet(text: str, media_ids: list[str] | None = None) -> PostTweetResult:
