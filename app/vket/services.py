@@ -298,6 +298,26 @@ def get_vket_collaboration_slug(event):
     ).values_list('collaboration__slug', flat=True).first()
 
 
+def get_published_archive_post(settings_json):
+    """Vket コラボの settings_json から公開済みのアーカイブ記事（slug, title）を返す。"""
+    archive_slug = settings_json.get('archive_news_slug') if isinstance(settings_json, dict) else None
+    if not isinstance(archive_slug, str) or not archive_slug:
+        return None
+    from news.models import Post
+    return Post.objects.filter(slug=archive_slug, is_published=True).only('slug', 'title').first()
+
+
+def get_vket_archive_post_for_event(event):
+    """イベントが Vket コラボ対象かつ公開済みアーカイブ記事があれば返す。"""
+    if not event.pk:
+        return None
+    settings_json = _collab_participations(
+        event.pk, event.community_id, event.date, event.start_time,
+        exclude_draft=True,
+    ).values_list('collaboration__settings_json', flat=True).first()
+    return get_published_archive_post(settings_json)
+
+
 def collab_event_match(event, *, date=None) -> Q:
     """イベントがコラボ本体かを判定する VketParticipation 向け条件を返す。
 

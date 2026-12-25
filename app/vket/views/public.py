@@ -7,7 +7,6 @@ from django.http import HttpResponsePermanentRedirect
 from django.views.generic import DetailView, ListView
 
 from event.models import EventDetail
-from news.models import Post
 from utils.vrchat_time import get_vrchat_today
 from ..timetable import build_collaboration_timetable
 from ..og import page_metadata
@@ -16,6 +15,7 @@ from ..models import (
     VketCollaboration,
     VketParticipation,
 )
+from ..services import get_published_archive_post
 from .helpers import (
     PHASE_SORT_ORDER,
     _apply_permissions_for_user,
@@ -77,12 +77,7 @@ class CollaborationDetailView(DetailView):
 
         context['vket_timetable'] = build_collaboration_timetable(collaboration, request=self.request)
         context['is_after_period'] = get_vrchat_today() > collaboration.period_end
-        settings = collaboration.settings_json
-        archive_slug = settings.get('archive_news_slug') if isinstance(settings, dict) else None
-        context['archive_news'] = (
-            Post.objects.filter(slug=archive_slug, is_published=True).only('slug', 'title').first()
-            if isinstance(archive_slug, str) and archive_slug else None
-        )
+        context['archive_news'] = get_published_archive_post(collaboration.settings_json)
 
         lt_details_qs = (
             EventDetail.objects.filter(detail_type='LT', status='approved')

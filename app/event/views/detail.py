@@ -26,6 +26,7 @@ from event.views.helpers import (
     is_event_detail_admin,
 )
 from utils.vrchat_time import get_vrchat_today
+from vket.services import get_vket_archive_post_for_event
 from website.constants import CACHE_TTL_HOUR
 
 logger = logging.getLogger(__name__)
@@ -114,6 +115,11 @@ class EventDetailView(DetailView):
         # X告知ボタンは告知画面（TweetEventWithTemplateView）と同じく、
         # 集会の主催者・スタッフと superuser に出す
         context['can_tweet_event'] = event_detail.status != 'draft' and is_event_detail_admin(self.request.user, event_detail)
+        context['vket_archive_post'] = (
+            get_vket_archive_post_for_event(event_detail.event)
+            if event_detail.detail_type == 'LT' and event_detail.status == 'approved'
+            else None
+        )
 
         context.update(self._analytics_context(event_detail))
 
