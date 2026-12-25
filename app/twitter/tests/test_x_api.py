@@ -270,6 +270,31 @@ class PostTweetSuccessPathTest(TestCase):
         self.assertEqual(payload["media"]["media_ids"], ["m1", "m2"])
 
 
+class PostTweetLineEndKutenTest(TestCase):
+    """行末の「。」は送信直前に削る"""
+
+    @patch.dict("os.environ", VALID_CREDS_ENV, clear=False)
+    @patch("twitter.x_api.requests.post")
+    def test_strips_only_line_end_kuten(self, mock_post):
+        mock_post.return_value.json.return_value = {"data": {"id": "1"}}
+        cases = {
+            "公開。まとめて見られます。": "公開。まとめて見られます",
+            "告知です。。\r\n次の行。　\n\n#タグ": "告知です\r\n次の行　\n\n#タグ",
+            "詳しくは。\nhttps://example.com/a": "詳しくは\nhttps://example.com/a",
+            "一行目。\r二行目。": "一行目\r二行目",
+        }
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                post_tweet(text)
+                self.assertEqual(mock_post.call_args.kwargs["json"]["text"], expected)
+
+    @patch.dict("os.environ", VALID_CREDS_ENV, clear=False)
+    @patch("twitter.x_api.requests.post")
+    def test_kuten_only_text_is_not_posted(self, mock_post):
+        self.assertFalse(post_tweet("。\n。 ")["ok"])
+        mock_post.assert_not_called()
+
+
 class UploadMediaMagicBytesTest(TestCase):
     """upload_media の magic bytes 検証 (Content-Type ヘッダー偽装防止)"""
 
