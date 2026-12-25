@@ -310,6 +310,14 @@
                     {% endif %}
                     <div class="ed-body">{{ html_content|safe }}</div>
                 {% endif %}
+                {% if vket_archive_post %}
+                    <section class="ed-vket-archive alert alert-light mt-4" aria-labelledby="vket-archive-heading">
+                        <h2 id="vket-archive-heading" class="h6 fw-bold mb-2">この発表を含む動画アーカイブ</h2>
+                        <p class="mb-0">
+                            <a href="{% url 'news:detail' vket_archive_post.slug %}">{{ vket_archive_post.title }}</a>
+                        </p>
+                    </section>
+                {% endif %}
             </article>
             <aside class="col-lg-4">
                 <div class="ed-aside">
